@@ -33,6 +33,20 @@ eq('fmtDateTime fecha sola: sin hora y sin un dia antes', D.fmtDateTime('2026-10
 eq('fmtDateTime vacio', D.fmtDateTime(''), '—');
 eq('fmtDateTime basura', D.fmtDateTime('x'), '—');
 
+/* Formas reales de Neon (revisado 30/11/2026, solo lectura): DispatchDate 07:00Z/08:00Z/12:00Z, ScheduledDate
+   07:00Z/08:00Z/14:00Z/16:00Z, DueDate 04:59:59Z/05:59:59Z/17:00Z, InspectionDate 12:00Z. Ninguna fecha guardada a las
+   00:00Z, asi que "medianoche UTC = dia escrito" no mueve ninguna orden real. La hora de la visita va en ServiceWindow
+   ("6:00 PM"), nunca en la fecha: una visita de las 6 PM sale en SU dia. */
+eq('DispatchDate 08:00Z (invierno) = su dia', D.day('2026-11-30T08:00:00.000Z'), '2026-11-30');
+eq('DispatchDate 07:00Z (verano) = su dia', D.day('2026-10-30T07:00:00.000Z'), '2026-10-30');
+eq('DispatchDate 12:00Z = su dia', D.day('2026-11-30T12:00:00.000Z'), '2026-11-30');
+eq('ScheduledDate 14:00Z / 16:00Z = su dia', D.day('2026-12-02T14:00:00.000Z') + D.day('2026-12-02T16:00:00.000Z'), '2026-12-022026-12-02');
+eq('DueDate 05:59:59Z (invierno) = dia anterior en Iowa', D.day('2026-12-01T05:59:59.000Z'), '2026-11-30');
+eq('DueDate 17:00Z = su dia', D.day('2026-11-30T17:00:00.000Z'), '2026-11-30');
+eq('hora real de 6 PM en Iowa (00:00Z con segundos distintos de cero) = dia de Iowa', D.day('2026-12-01T00:00:01Z'), '2026-11-30');
+eq('hora real con offset de Iowa 6 PM = su dia', D.day('2026-11-30T18:00:00-06:00'), '2026-11-30');
+eq('fmtDateTime de una hora real de las 6 PM', D.fmtDateTime('2026-12-01T00:00:00Z'), 'Nov 30, 6:00 PM');
+
 eq('today es YYYY-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(D.today()), true);
 
 /* En el navegador queda en window.GSDates */

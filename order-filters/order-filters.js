@@ -28,12 +28,17 @@
      recentOf(o)   -> fecha del ultimo cambio (default lastModifiedDateTime
                       || createdDateTime)
      hide: ['division','status']  -> quitar filtros que no aplican
+     workDayOf(o)  -> llave del dia de trabajo (Tech, CFO 30/11/2026): sale
+                      "Sort: Work day" como PRIMERA opcion y es el default
+                      (hoy, mañana y despues). Sin ella todo queda como
+                      siempre (default Most recent change).
 ============================================================ */
 (function () {
   'use strict';
   if (window.GSOrderFilters) return;
 
   var SORTS = [
+    ['workDay', 'Sort: Work day'],
     ['recent', 'Sort: Most recent change'],
     ['orderNum', 'Sort: Order number'],
     ['dueDate', 'Sort: Due date'],
@@ -52,14 +57,18 @@
     return String((opts && opts.recentOf) ? opts.recentOf(o) : (o.lastModifiedDateTime || o.createdDateTime || ''));
   }
 
-  function storeKey(prefix) { return 'gs_order_filters_' + prefix; }
+  function hasWorkDay(opts) { return !!(opts && typeof opts.workDayOf === 'function'); }
+  function defaultSort(opts) { return hasWorkDay(opts) ? 'workDay' : 'recent'; }
+  /* Con dia de trabajo se guarda aparte: el default nuevo sale aunque antes se hubiera guardado otro orden. */
+  function storeKey(prefix, opts) { return 'gs_order_filters_' + prefix + (hasWorkDay(opts) ? '_wd' : ''); }
+  var wdPrefixes = {};
   function saved(prefix) {
-    try { return JSON.parse(sessionStorage.getItem(storeKey(prefix)) || '{}') || {}; } catch (e) { return {}; }
+    try { return JSON.parse(sessionStorage.getItem(storeKey(prefix, wdPrefixes[prefix] ? { workDayOf: Boolean } : null)) || '{}') || {}; } catch (e) { return {}; }
   }
   function save(prefix) {
     var st = {};
     FIELDS.forEach(function (f) { var el = document.getElementById(prefix + '-' + f); if (el) st[f] = el.value; });
-    try { sessionStorage.setItem(storeKey(prefix), JSON.stringify(st)); } catch (e) {}
+    try { sessionStorage.setItem(storeKey(prefix, wdPrefixes[prefix] ? { workDayOf: Boolean } : null), JSON.stringify(st)); } catch (e) {}
   }
   /* Lo elegido: primero lo que hay en pantalla, si no lo guardado. */
   function value(prefix, field) {
@@ -88,6 +97,7 @@
 
   function toolbarHtml(prefix, fullList, opts) {
     opts = opts || {};
+    if (hasWorkDay(opts)) wdPrefixes[prefix] = 1; else delete wdPrefixes[prefix];
     styleTag();
     var hide = opts.hide || [];
     var st = saved(prefix);
@@ -95,7 +105,9 @@
       var el = document.getElementById(prefix + '-' + f);
       return el ? (el.value || '') : (st[f] != null ? st[f] : (dflt || ''));
     };
-    var keepSort = keep('sort', 'recent') || 'recent';
+    var dflt = defaultSort(opts);
+    var keepSort = keep('sort', dflt) || dflt;
+    if (keepSort === 'workDay' && !hasWorkDay(opts)) keepSort = 'recent';
     var list = fullList || [];
     var divisions = uniq(list.map(function (o) { return o.Division; })).sort();
     var statusCount = {};
@@ -111,7 +123,7 @@
     var sel = function (field, inner, cls) {
       return '<select id="' + esc(prefix) + '-' + field + '" class="' + (cls || '') + '" onchange="' + onchange + '" aria-label="' + field.replace('filter-', 'Filter by ') + '">' + inner + '</select>';
     };
-    var html = sel('sort', SORTS.map(function (s) {
+    var html = sel('sort', SORTS.filter(function (s) { return s[0] !== 'workDay' || hasWorkDay(opts); }).map(function (s) {
       return '<option value="' + s[0] + '"' + (keepSort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
     }).join(''));
     if (hide.indexOf('division') === -1 && divisions.length > 1) html += sel('filter-division', opt(divisions, keep('filter-division'), 'All divisions'));
@@ -139,7 +151,11 @@
   function sort(list, sortBy, opts) {
     var arr = (list || []).slice();
     var by = function (f) { return function (a, b) { return String(f(a) || '').localeCompare(String(f(b) || '')); }; };
-    if (sortBy === 'orderNum') {
+    if (sortBy === 'workDay' && hasWorkDay(opts)) {
+      /* Comparacion simple (no localeCompare): sin dia ('\uffff') siempre al final. */
+      var wk = function (o) { var k = opts.workDayOf(o); return k == null || k === '' ? '\uffff' : String(k); };
+      arr.sort(function (a, b) { var x = wk(a), y = wk(b); return x < y ? -1 : x > y ? 1 : 0; });
+    } else if (sortBy === 'orderNum') {
       arr.sort(function (a, b) { return String(a.OrderID || '').localeCompare(String(b.OrderID || ''), undefined, { numeric: true }); });
     } else if (sortBy === 'dueDate') {
       arr.sort(by(function (o) { return o.DueDate; }));
@@ -154,12 +170,13 @@
   }
 
   function apply(prefix, list, opts) {
-    return sort(filter(prefix, list, opts), value(prefix, 'sort') || 'recent', opts);
+    if (hasWorkDay(opts)) wdPrefixes[prefix] = 1;
+    return sort(filter(prefix, list, opts), value(prefix, 'sort') || defaultSort(opts), opts);
   }
 
   window.GSOrderFilters = {
     render: render, toolbarHtml: toolbarHtml, filter: filter, sort: sort, apply: apply,
-    value: value, recentOf: recentOf,
+    value: value, recentOf: recentOf, defaultSort: defaultSort,
     _changed: save
   };
 })();
