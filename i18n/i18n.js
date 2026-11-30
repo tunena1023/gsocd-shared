@@ -32,6 +32,10 @@
      dialogs()    -- true si alert/confirm/prompt se traducen ahorita
      patchDates   -- true: toLocale* 'en-US' -> 'es-MX' (Tech)
      free         -- { selector, fetch(texts) -> Promise<{ map }>, cacheKey }
+     nav          -- selector de la barra de pestañas y el encabezado: ahi manda NAV_ES ("Active" = "Activas")
+     editNotes    -- selector de cuadros de texto (notas) que se ENSEÑAN en español mientras solo se ven: encima va
+                     el español de solo lectura; al picar o enfocar sale el cuadro con el texto ORIGINAL (lo que
+                     se guarda nunca cambia); al salir sin cambios vuelve el español. Lo que ya esta en español, igual.
    Sin configuracion = Tech, igual que siempre.
    Prueba: node i18n/i18n.test.js
 ============================================================ */
@@ -59,7 +63,9 @@
       scopeWhen: c.scopeWhen || null,
       dialogs: c.dialogs || function () { return true; },
       patchDates: c.patchDates !== false,
-      free: c.free || null
+      free: c.free || null,
+      nav: c.nav || null,
+      editNotes: c.editNotes || null
     };
   })();
 
@@ -725,6 +731,13 @@
     'Loading…': 'Cargando…', 'Saving…': 'Guardando…', 'Not saved · Retry': 'No se guardó · Reintentar', 'Retry': 'Reintentar'
   };
   Object.keys(ADMIN_ES).forEach(function (k) { if (!has(ES, k)) ES[k] = ADMIN_ES[k]; });
+  /* Barra de pestañas y encabezado de Admin (CFO 30/11/2026: toda la barra, para que no se vea a medias). Developer,
+     QuickBooks y Marketing son nombres y se quedan. */
+  var NAV_ES = { 'Approvals': 'Aprobaciones', 'Review': 'Revisión', 'Active': 'Activas', 'History': 'Historial', 'Clients': 'Clientes',
+    'Warehouse': 'Almacén', 'Gallery': 'Galería', 'Schedule': 'Horario', 'Changelog': 'Novedades', 'Sign out': 'Cerrar sesión',
+    'Board': 'Tablero', 'Calendar': 'Calendario', 'Hours': 'Horas', 'Routing': 'Rutas', 'Recurring': 'Recurrentes' };
+  ES['Click to edit (original text)'] = 'Haz clic para editar (texto original)';
+  if (!has(ES, 'Internal note')) ES['Internal note'] = 'Nota interna';
   var STATUS_ES = { 'Received': 'Recibida', 'Assigned': 'Asignada', 'Active': 'Activa', 'Completed': 'Completada', 'Cancelled': 'Cancelada', 'Scheduled': 'Programada',
     'Working': 'Trabajando', 'Inspection': 'Inspección', 'Inspected': 'Inspeccionada', 'Delayed': 'Retrasada', 'Change Requested': 'Cambio solicitado',
     'Cancellation Requested': 'Cancelación solicitada', 'Pending Review': 'En revisión', 'New Order': 'Orden nueva' };
@@ -877,7 +890,8 @@
         var map = (d && d.map) || {};
         chunk.forEach(function (k) { if (typeof map[k] === 'string' && map[k]) FREE[k] = map[k]; else delete FREE_ASKED[k]; });
         freeSave();
-        batch.forEach(function (b) { if (FREE[b.core] && b.node.isConnected) translateText(b.node); });
+        batch.forEach(function (b) { if (FREE[b.core] && b.node && b.node.isConnected) translateText(b.node); });
+        notesRefreshAll();
       }, function () {
         /* Google o el servidor no contestan: se queda en ingles y no se vuelve a pedir en 2 min. */
         chunk.forEach(function (k) { delete FREE_ASKED[k]; });
@@ -913,6 +927,7 @@
     if (rootNode.closest && rootNode.closest('[data-no-i18n]')) return;
     translateAttrs(rootNode);
     if (rootNode.tagName === 'SELECT') { translateOptions(rootNode); return; }
+    if (rootNode.tagName === 'TEXTAREA') { noteBox(rootNode); return; }
     if (SKIP[rootNode.tagName]) return;
     var walker = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: function (n) {
@@ -920,6 +935,7 @@
           if (n.hasAttribute('data-no-i18n')) return NodeFilter.FILTER_REJECT;
           translateAttrs(n);
           if (n.tagName === 'SELECT') { translateOptions(n); return NodeFilter.FILTER_REJECT; }
+          if (n.tagName === 'TEXTAREA') { noteBox(n); return NodeFilter.FILTER_REJECT; }
           return SKIP[n.tagName] ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -943,13 +959,81 @@
   function translateText(node) {
     var cur = node.nodeValue;
     var src = (node.__gsOut !== undefined && cur === node.__gsOut) ? node.__gsEn : cur;
-    var next = tr(src);
+    var navEl = CFG.nav && node.parentElement && node.parentElement.closest && node.parentElement.closest(CFG.nav);
+    var core0 = String(src || '').trim();
+    var next = navEl && has(NAV_ES, core0) ? String(src).replace(core0, NAV_ES[core0]) : tr(src);
     if (next !== cur) { node.__gsEn = src; node.__gsOut = next; node.nodeValue = next; return; }
     if (next === src && CFG.free && CFG.free.fetch) {
       var core = String(src || '').trim(), el = node.parentElement;
       if (core && el && el.closest && el.closest(CFG.free.selector) && looksEnglish(core) && !has(FREE, core)) freeQueue(node, core);
     }
   }
+  /* ---- Notas en un cuadro de texto: español de solo lectura encima, el original al editar ---- */
+  function noteTranslation(core) {
+    if (!core) return null;
+    var t1 = tr(core);
+    if (t1 !== core) return t1;
+    if (has(FREE, core)) return FREE[core] !== core ? FREE[core] : null;
+    if (CFG.free && CFG.free.fetch && looksEnglish(core)) freeQueue(null, core);
+    return null;
+  }
+  function noteShow(ta, on) {
+    var ro = ta.__gsRo;
+    if (!ro) return;
+    ro.hidden = !on;
+    if (on) { if (ta.__gsDisp === undefined) ta.__gsDisp = ta.style.display; ta.style.display = 'none'; }
+    else if (ta.__gsDisp !== undefined) { ta.style.display = ta.__gsDisp; }
+  }
+  function noteRefresh(ta) {
+    if (!ta.__gsRo || ta.__gsEditing || !ta.isConnected) return;
+    /* Solo lo que llego del servidor (defaultValue); lo que la persona escribe no se toca. */
+    var src = ta.value, es = src === ta.defaultValue ? noteTranslation(String(src || '').trim()) : null;
+    if (es) { ta.__gsRoSrc = src; ta.__gsRo.textContent = es; noteShow(ta, true); }
+    else { ta.__gsRoSrc = null; noteShow(ta, false); }
+  }
+  function noteEdit(ta) {
+    ta.__gsEditing = true;
+    noteShow(ta, false);
+    try { ta.focus(); } catch (e) {}
+  }
+  function noteBox(ta) {
+    if (!CFG.editNotes || lang() !== 'es' || ta.__gsRo || !ta.matches || !ta.matches(CFG.editNotes) || !inScope(ta)) { if (ta.__gsRo) noteRefresh(ta); return; }
+    var ro = document.createElement('div');
+    ro.className = 'gs-i18n-ro';
+    ro.hidden = true;
+    ro.tabIndex = 0;
+    ro.setAttribute('data-no-i18n', '');
+    ro.setAttribute('role', 'button');
+    ro.title = tr('Click to edit (original text)');
+    try {
+      var cs = getComputedStyle(ta);
+      ['fontFamily', 'fontSize', 'lineHeight', 'padding', 'border', 'borderRadius', 'background', 'color'].forEach(function (k) { if (cs[k]) ro.style[k] = cs[k]; });
+    } catch (e) {}
+    ro.addEventListener('click', function () { noteEdit(ta); });
+    ro.addEventListener('focus', function () { noteEdit(ta); });
+    ta.addEventListener('focus', function () { ta.__gsEditing = true; noteShow(ta, false); });
+    /* Al salir: despues de lo que haga la pagina (su onblur guarda el ORIGINAL o lo que se escribio). */
+    ta.addEventListener('blur', function () {
+      setTimeout(function () { ta.__gsEditing = false; if (document.activeElement !== ta && ta.value === ta.__gsRoSrc) noteRefresh(ta); }, 0);
+    });
+    ta.parentNode.insertBefore(ro, ta);
+    ta.__gsRo = ro;
+    noteStyle();
+    noteRefresh(ta);
+  }
+  function notesRefreshAll() {
+    if (!CFG.editNotes || typeof document === 'undefined') return;
+    var list = document.querySelectorAll(CFG.editNotes);
+    for (var i = 0; i < list.length; i++) { if (list[i].__gsRo) noteRefresh(list[i]); else noteBox(list[i]); }
+  }
+  function noteStyle() {
+    if (document.getElementById('gs-i18n-ro-style')) return;
+    var st = document.createElement('style');
+    st.id = 'gs-i18n-ro-style';
+    st.textContent = '.gs-i18n-ro{display:block;box-sizing:border-box;width:100%;min-height:3.2em;white-space:pre-wrap;word-break:break-word;cursor:text;text-align:left}.gs-i18n-ro[hidden]{display:none}';
+    document.head.appendChild(st);
+  }
+
   function translateAttrs(el) {
     ['placeholder', 'title', 'aria-label'].forEach(function (a) {
       if (el.hasAttribute && el.hasAttribute(a)) {
@@ -1002,9 +1086,11 @@
       muts.forEach(function (m) {
         if (m.type === 'characterData') { if (inScope(m.target)) translateTree(m.target); }
         else if (m.type === 'attributes') { if (inScope(m.target)) translateAttrs(m.target); }
-        else m.addedNodes.forEach(translateTree);
+        else { m.addedNodes.forEach(translateTree); if (m.target && m.target.tagName === 'TEXTAREA') noteBox(m.target); }
       });
     }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label'] });
+    /* El value de un cuadro cambia sin avisar (la pagina lo llena despues): se revisa cada 1.5 s. */
+    if (CFG.editNotes) setInterval(notesRefreshAll, 1500);
   }
 
   /* alert/confirm/prompt tambien en español (en Admin solo en las pantallas que se traducen). */
