@@ -46,6 +46,8 @@ const orderPdf = require('gsocd-shared/lib/order-pdf');
 
 `lib/fields.js` (un dato por campo) y `lib/split-fields.js` (propone donde va cada parte de un campo con dos cosas; Admin › Developer › Contacts (Excel)) van igual, por los dos lados (21/10/2026). `lib/phone.js` (21/10/2026) va por los dos lados: en el navegador por jsDelivr (`window.GSPhone`; un input con `data-gs-phone` se engancha solo) y en el servidor por npm (`normalize()`), para que pantalla y servidor revisen igual el telefono de 10 digitos. Un telefono viejo mal puesto sale en ambar (Admin); con `data-gs-phone-quiet` en `<body>` (o `{ quietOld: true }`) no ensena nada (Orders y Tech: el cliente no ve nada, CFO 21/10/2026).
 
+`common-area/common-area.js` (30/11/2026, CFO: los servicios de areas comunes no se piden en una casa ni dentro de una unidad) va por los dos lados: lista de servicios solo de areas comunes y cuando una orden es de unidad o casa (por su Unit #). Navegador `window.GSCommonArea` (el picker y la barra por unidad la leen con `unitPlace`); servidor `require('gsocd-shared/common-area/common-area')` (submit-order, add-batch-unit, admin-update-order). Prueba: `node common-area/common-area.test.js`.
+
 Por npm se usan `lib/order-pdf`, `lib/pdf`, `lib/push`, `lib/order-seq`, `lib/site-readiness`,
 `lib/schedule-entries`, `lib/service-notes`, `lib/submit-key` y `lib/order-rooms`. Para pasar a una versión nueva: cambiar el SHA en el `package.json` de
 Admin y Orders (Vercel instala solo en cada deploy).

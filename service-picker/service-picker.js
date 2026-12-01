@@ -54,6 +54,10 @@
       '.gs-sp-other{grid-column:1/-1;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border,#E0D9CC)}' +
       '.gs-sp-other-h{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--gray,#6B6B6B);margin-bottom:8px}' +
       '.gs-sp-other-tag{font-size:10px;font-weight:700;color:var(--gold-dk,#8C6F2A);text-transform:uppercase;letter-spacing:.04em;margin-left:4px}' +
+      /* v1.73.0: areas comunes ya escogidas en una unidad o casa. */
+      '.gs-sp-ca-warn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:9px 12px;border:1px solid #E5B4AC;background:#FDF5F4;border-radius:4px;font-size:12.5px;color:#7A2A20;line-height:1.4}' +
+      '.gs-sp-ca-rm{flex-shrink:0;font-family:inherit;font-size:12px;font-weight:600;padding:5px 12px;border:1px solid #C9786C;border-radius:3px;background:var(--white,#fff);color:#A33A2E;cursor:pointer}' +
+      '.gs-sp-ca-flag{color:#A33A2E}' +
       /* Cantidad -- servicios marcados en el catalogo (Developer >
          Catalog, casilla "Requires quantity") como puertas, ventanas,
          persianas, etc. que no son un simple si/no sino "cuantas".
@@ -210,11 +214,46 @@
     return sel;
   }
 
+  /* v1.73.0 (CFO 30/11/2026: "Los servicios de área común no se deberían de dejar pedir en servicios de casa o dentro de
+     unidades"): con unitPlace (la orden es de una unidad o una casa, lo decide quien monta el picker con
+     gsocd-shared/common-area) los servicios SOLO de areas comunes (GSCommonArea.isCommonAreaService) no se ofrecen.
+     Lo que ya estaba escogido (un borrador, una orden que se edita) se sigue viendo, con su aviso y "Remove": nada se
+     quita solo. Sin unitPlace o sin la pieza GSCommonArea, todo igual que antes. */
+  function caOff(inst, s) {
+    return !!inst.unitPlace && !!window.GSCommonArea && window.GSCommonArea.isCommonAreaService(s && s.sku);
+  }
+  function caPicked(inst) {
+    var out = [];
+    if (!inst.unitPlace || !window.GSCommonArea) return out;
+    Object.keys(inst.selected || {}).forEach(function (pt) {
+      Object.keys(inst.selected[pt] || {}).forEach(function (n) {
+        if (window.GSCommonArea.isCommonAreaService(inst.selected[pt][n])) out.push({ pt: pt, name: n, sku: String(inst.selected[pt][n]) });
+      });
+    });
+    return out;
+  }
+  function caRemove(inst) {
+    caPicked(inst).forEach(function (x) {
+      delete inst.selected[x.pt][x.name];
+      delete inst.svcLevel[svcKey(x.pt, x.name)];
+      delete inst.svcQty[svcKey(x.pt, x.name)];
+      delete inst.notes[x.sku];
+      if (!Object.keys(inst.selected[x.pt]).length) delete inst.selected[x.pt];
+    });
+  }
+  function caWarnHtml(inst) {
+    var picked = caPicked(inst);
+    if (!picked.length) return '';
+    return '<div class="gs-sp-ca-warn" role="alert"><span>⚠ ' + (picked.length === 1 ? 'This is a common-area service' : 'These are common-area services') +
+      ', not for a unit or a house: <b>' + escapeHtml(picked.map(function (x) { return x.name; }).join(', ')) + '</b></span>' +
+      '<button type="button" class="gs-sp-ca-rm">Remove</button></div>';
+  }
+
   function visibleList(inst) {
     var q = inst.searchEl ? (inst.searchEl.value || '').trim().toLowerCase() : '';
     var list = inst.catalog.filter(function (s) {
       var divMatch = inst.crossDivision || s.division.toLowerCase() === inst.division.toLowerCase();
-      return divMatch && s.propertyType === inst.propertyType;
+      return divMatch && s.propertyType === inst.propertyType && (!caOff(inst, s) || isSelected(inst, s));
     });
     if (inst.filterMode === 'selected-plus-search') {
       var selectedNames = Object.keys(inst.selected[inst.propertyType] || {});
@@ -255,9 +294,11 @@
   /* v1.50.0: nombre con su descripcion en tooltip (gsocd-shared/
      service-tooltip), si esa pieza esta cargada y el servicio trae
      description. Sin ella, el nombre sale igual que siempre. */
-  function nameWithTip(s) {
+  function nameWithTip(s, inst) {
     var text = escapeHtml(s.serviceName);
-    return (window.GSServiceTooltip && s.description) ? window.GSServiceTooltip.nameHtml(s.sku, text) : text;
+    /* v1.73.0: escogido de areas comunes en una unidad o casa (solo se ve si ya estaba escogido). */
+    var flag = inst && caOff(inst, s) ? '<span class="gs-sp-ca-flag" title="Common areas only: not for a unit or a house">⚠ </span>' : '';
+    return flag + ((window.GSServiceTooltip && s.description) ? window.GSServiceTooltip.nameHtml(s.sku, text) : text);
   }
 
   /* v1.55.0 -- precios (solo si showPrices: el dueño decide por cliente,
@@ -323,20 +364,20 @@
         return '<div class="gs-sp-lvl-btn' + (lvl === l ? ' active' : '') + '" data-sku="' + escapeAttr(s.sku) + '" data-level="' + l + '">L' + (i + 1) + '</div>';
       }).join('');
       return '<div class="gs-sp-row' + (lvl ? ' selected' : '') + '">' +
-        '<span class="gs-sp-row-name">' + nameWithTip(s) + priceHtml(inst, s) + '</span>' +
+        '<span class="gs-sp-row-name">' + nameWithTip(s, inst) + priceHtml(inst, s) + '</span>' +
         '<span style="display:flex;align-items:center;gap:4px">' + notePenHtml(inst, s, !!lvl) + '<div class="gs-sp-lvl-group">' + btns + '</div></span></div>';
     }
     if (isQuantityItem(s)) {
       var qsel = String((inst.selected[inst.propertyType] || {})[s.serviceName]) === String(s.sku);
       var qty = qsel ? (inst.svcQty[svcKey(inst.propertyType, s.serviceName)] || '') : '';
       return '<div class="gs-sp-row' + (qsel ? ' selected' : '') + '">' +
-        '<span class="gs-sp-row-name">' + nameWithTip(s) + priceHtml(inst, s) + '</span>' +
+        '<span class="gs-sp-row-name">' + nameWithTip(s, inst) + priceHtml(inst, s) + '</span>' +
         '<span><span class="gs-sp-qty-label">Qty</span>' +
         '<input type="number" class="gs-sp-qty-input" min="1" step="1" inputmode="numeric" ' +
         'data-sku="' + escapeAttr(s.sku) + '" value="' + escapeAttr(qty) + '">' + notePenHtml(inst, s, qsel) + '</span></div>';
     }
     var active = String((inst.selected[inst.propertyType] || {})[s.serviceName]) === String(s.sku);
-    var chipBtn = '<button type="button" class="gs-sp-chip-btn' + (active ? ' active' : '') + '" data-sku="' + escapeAttr(s.sku) + '">' + nameWithTip(s) + priceHtml(inst, s) + '</button>';
+    var chipBtn = '<button type="button" class="gs-sp-chip-btn' + (active ? ' active' : '') + '" data-sku="' + escapeAttr(s.sku) + '">' + nameWithTip(s, inst) + priceHtml(inst, s) + '</button>';
     /* El lapiz va centrado contra el boton, no contra la caja de la nota (01/10). */
     return inst.notesOn ? '<span class="gs-sp-chip-wrap">' + chipBtn + notePenHtml(inst, s, active) + '</span>' : chipBtn;
   }
@@ -542,9 +583,12 @@
      que ya vienen en un paquete en uso se marcan "In package" en las
      categorias de abajo. Pedido y aprobado con mini por el dueño. */
   /* v1.61.0: helpers del "Usual order" (servicios sueltos). */
+  /* v1.73.0: en una unidad o casa no se ofrece un My package / Shared / usual que traiga servicios de areas comunes
+     (p. ej. el template "Common Areas -General Cleaning"): es para el edificio. */
   function allSets(inst) {
-    return (inst.savedSets || []).map(function (u) { return { kind: 'saved', key: 'saved:' + u.key, name: u.name, items: u.items || [], raw: u }; })
-      .concat((inst.usualHidden ? [] : (inst.usualSets || [])).map(function (u) { return { kind: 'usual', key: 'usual:' + u.key, name: u.name, items: u.items || [], raw: u }; }))
+    var fits = function (u) { return !inst.unitPlace || !(u.items || []).some(function (x) { return caOff(inst, x); }); };
+    return (inst.savedSets || []).filter(fits).map(function (u) { return { kind: 'saved', key: 'saved:' + u.key, name: u.name, items: u.items || [], raw: u }; })
+      .concat((inst.usualHidden ? [] : (inst.usualSets || [])).filter(fits).map(function (u) { return { kind: 'usual', key: 'usual:' + u.key, name: u.name, items: u.items || [], raw: u }; }))
       .concat(inst.areaSets || []);
   }
   function usualItems(inst, key) {
@@ -1139,7 +1183,7 @@
     if (other === 'Residential' && inst.workMode === 'recurring' && inst.workToggle) return { type: other, list: [] };
     var list = inst.catalog.filter(function (s) {
       var divMatch = inst.crossDivision || String(s.division || '').toLowerCase() === String(inst.division || '').toLowerCase();
-      return divMatch && s.propertyType === other && String(s.serviceName || '').toLowerCase().indexOf(q) !== -1;
+      return divMatch && s.propertyType === other && !caOff(inst, s) && String(s.serviceName || '').toLowerCase().indexOf(q) !== -1;
     }).sort(function (a, b) { return a.serviceName.localeCompare(b.serviceName); });
     return { type: other, list: list };
   }
@@ -1147,6 +1191,13 @@
   function renderGrid(pickerId) {
     var inst = instances[pickerId];
     renderGridInner(pickerId);
+    /* v1.73.0: lo de areas comunes que ya estaba escogido en una unidad o casa: aviso arriba de la lista y "Remove". */
+    var caHtml = inst.gridEl ? caWarnHtml(inst) : '';
+    if (caHtml) {
+      inst.gridEl.insertAdjacentHTML('afterbegin', caHtml);
+      var rm = inst.gridEl.querySelector('.gs-sp-ca-rm');
+      if (rm) rm.addEventListener('click', function () { caRemove(inst); renderGrid(pickerId); fireChange(pickerId); });
+    }
     var hits = otherTypeHits(inst, pickerId);
     if (!hits.list.length || !inst.gridEl) return;
     var box = document.createElement('div');
@@ -1389,6 +1440,8 @@
       showPackages: !!options.showPackages,
       showPrices: !!options.showPrices,
       workMode: options.workMode === 'recurring' ? 'recurring' : 'units',
+      /* v1.73.0: la orden es de una unidad o una casa (gsocd-shared/common-area): sin servicios de areas comunes. */
+      unitPlace: !!options.unitPlace,
       areaNames: options.areaNames || null,
       placeArea: options.placeArea || '',
       openAreas: {},
@@ -1611,6 +1664,10 @@
       setShowPrices: function (on) { inst.showPrices = !!on; renderGrid(pickerId); },
       setWorkMode: function (m) { inst.workMode = m === 'recurring' ? 'recurring' : 'units'; if (workEl) workEl.checked = inst.workMode === 'units'; syncModeUI(); renderGrid(pickerId); },
       setPlaceArea: function (a) { inst.placeArea = a || ''; inst.areasTouched = false; renderGrid(pickerId); },
+      /* v1.73.0: al cambiar el Unit # (o las unidades) quien monta el picker dice si la orden es de unidad o casa.
+         commonAreaPicked() = nombres de lo de areas comunes que sigue escogido en esa unidad o casa. */
+      setUnitPlace: function (on) { on = !!on; if (on === inst.unitPlace) return; inst.unitPlace = on; renderGrid(pickerId); },
+      commonAreaPicked: function () { return caPicked(inst).map(function (x) { return x.name; }); },
       setPropertyType: function (type) {
         inst.propertyType = type;
         if (toggleEl) toggleEl.checked = type === 'Residential';

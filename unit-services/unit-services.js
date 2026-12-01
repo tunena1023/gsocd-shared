@@ -15,9 +15,11 @@
    GSUnitServices.mount(container, {
      catalog, division, crossDivision, propertyType, workMode: 'units' | 'recurring' (desde 21/10 no cambia lo que sale),
      levelFor: sku => 'Level 2' (opcional: nivel con el que arranca),
+     unitPlace: true (opcional, 30/11/2026: la unidad es una unidad o casa -> sin servicios de areas comunes,
+                gsocd-shared/common-area; lo ya agregado se queda con su aviso para quitarlo con la x),
      onChange: items => {}
    }) -> { getItems() -> [{ sku, level, qty }], setItems(items),
-           setCatalog(c), setDivision(d, cross), setPropertyType(t), setWorkMode(m), destroy() }
+           setCatalog(c), setDivision(d, cross), setPropertyType(t), setWorkMode(m), setUnitPlace(on), destroy() }
 ============================================================ */
 (function () {
   'use strict';
@@ -45,7 +47,8 @@
       '.gs-us-chip select,.gs-us-chip input{font-size:11px;font-family:inherit;border:1px solid var(--border,#E0D9CC);border-radius:10px;padding:2px 4px;background:var(--white,#fff)}' +
       '.gs-us-chip input{width:44px;text-align:center}' +
       '.gs-us-x{border:none;background:none;cursor:pointer;font-size:15px;line-height:1;color:var(--gray,#6B6B6B);padding:0 4px}' +
-      '.gs-us-x:hover{color:var(--black,#111)}';
+      '.gs-us-x:hover{color:var(--black,#111)}' +
+      '.gs-us-chip.gs-us-ca{border-color:#C9786C;background:#FDF5F4;color:#7A2A20}';
     document.head.appendChild(st);
   }
 
@@ -56,8 +59,11 @@
     var o = options || {};
     var st = {
       catalog: o.catalog || [], division: o.division || '', cross: !!o.crossDivision,
-      propertyType: o.propertyType || 'Commercial', workMode: o.workMode === 'recurring' ? 'recurring' : 'units', items: [], hi: -1
+      propertyType: o.propertyType || 'Commercial', workMode: o.workMode === 'recurring' ? 'recurring' : 'units', items: [], hi: -1,
+      unitPlace: !!o.unitPlace
     };
+    /* CFO 30/11/2026: servicio solo de areas comunes en una unidad o casa (gsocd-shared/common-area). */
+    function caOff(sku) { return st.unitPlace && !!window.GSCommonArea && window.GSCommonArea.isCommonAreaService(sku); }
 
     container.innerHTML = '<div class="gs-us">' +
       '<input type="text" class="gs-us-search" placeholder="Search a service to add…" autocomplete="off">' +
@@ -83,6 +89,7 @@
         if (!st.cross && String(s.division || '').toLowerCase() !== String(st.division || '').toLowerCase()) return false;
         if (s.propertyType && s.propertyType !== st.propertyType) return false;
         if (Array.isArray(s.packageItems) && s.packageItems.length) return false;
+        if (caOff(s.sku)) return false;
         return String(s.serviceName || '').toLowerCase().indexOf(q) !== -1;
       }).sort(function (a, b) { return String(a.serviceName).localeCompare(String(b.serviceName)); }).slice(0, 12);
     }
@@ -113,7 +120,8 @@
     function paintChips() {
       chips.innerHTML = st.items.map(function (it, i) {
         var s = bySku(it.sku) || { serviceName: it.sku };
-        return '<span class="gs-us-chip" data-i="' + i + '">' + esc(s.serviceName) +
+        var ca = caOff(it.sku);
+        return '<span class="gs-us-chip' + (ca ? ' gs-us-ca' : '') + '" data-i="' + i + '"' + (ca ? ' title="Common areas only: not for a unit or a house. Remove it."' : '') + '>' + (ca ? '\u26A0 ' : '') + esc(s.serviceName) +
           (it.level ? '<select data-lv="' + i + '">' + LEVELS.map(function (l) {
             return '<option value="' + l + '"' + (l === it.level ? ' selected' : '') + '>' + l.replace('Level ', 'L') + '</option>'; }).join('') + '</select>' : '') +
           (s.requiresQuantity ? '<input type="number" min="1" data-qty="' + i + '" value="' + esc(it.qty || '1') + '" title="Quantity">' : '') +
@@ -162,6 +170,8 @@
       setDivision: function (d, cross) { st.division = d || ''; st.cross = !!cross; paintDrop(); },
       setPropertyType: function (t) { st.propertyType = t || 'Commercial'; paintDrop(); },
       setWorkMode: function (m) { st.workMode = m === 'recurring' ? 'recurring' : 'units'; paintDrop(); },
+      setUnitPlace: function (on) { on = !!on; if (on === st.unitPlace) return; st.unitPlace = on; paintChips(); paintDrop(); },
+      commonAreaPicked: function () { return st.items.filter(function (it) { return caOff(it.sku); }).map(function (it) { var s = bySku(it.sku); return s ? s.serviceName : it.sku; }); },
       destroy: function () { container.innerHTML = ''; }
     };
     return api;

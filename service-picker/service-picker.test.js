@@ -274,6 +274,71 @@ const OLD_CASES = async p => p.evaluate(() => {
   check('v1.72.0: what was removed in the edit leaves the order', v72.mSel && !v72.mSel['Blinds'] && v72.mSel['Trash Removal'] === '111-12', v72.mSel);
   check('v1.72.0: Admin Create Order (resetOnly) edits like the portal: Save my package, keeps Reset to standard', v72.adminEdit && v72.adminSaveMine, v72);
   await p2.close();
+
+  /* ---- v1.73.0 (CFO 30/11/2026): areas comunes fuera de una unidad o casa ---- */
+  const CA_SRC = fs.readFileSync(path.join(__dirname, '..', 'common-area', 'common-area.js'), 'utf8');
+  const CA_CAT = [
+    { sku: '111-48', serviceName: 'Move-In Cleaning', division: 'Janitorial', propertyType: 'Commercial', category: 'Package', packageItems: [{ sku: '111-59', level: 'Level 2' }] },
+    { sku: '111-59', serviceName: 'Dusting (surfaces, ledges & handrails)', division: 'Janitorial', propertyType: 'Commercial', category: 'Common Areas' },
+    { sku: '111-54', serviceName: 'Ozone Machine', division: 'Janitorial', propertyType: 'Commercial', category: 'Common Areas' },
+    { sku: '111-39', serviceName: 'Fitness Center Cleaning', division: 'Janitorial', propertyType: 'Commercial', category: 'Common Areas' },
+    { sku: '111-40', serviceName: 'Mail Room Cleaning', division: 'Janitorial', propertyType: 'Commercial', category: 'Common Areas' },
+    { sku: '111-55', serviceName: 'Carpet Shampoo', division: 'Janitorial', propertyType: 'Commercial', category: 'Floors' }
+  ];
+  const p3 = await b.newPage();
+  await p3.setContent('<!doctype html><html><body><div id="a"></div><div id="b"></div><div id="c"></div><div id="d"></div></body></html>');
+  await p3.addScriptTag({ content: CA_SRC });
+  await p3.addScriptTag({ content: NEW });
+  const v73 = await p3.evaluate(cat => {
+    const out = {}, g = id => document.getElementById(id);
+    const names = id => Array.from(g(id).querySelectorAll('.gs-sp-row-name, .gs-sp-chip-btn, .gs-sp-area-name')).map(x => x.textContent.replace(/^⚠\s*/, '').trim());
+    const base = { catalog: cat, division: 'Janitorial', mode: 'levels', groupByCategory: true };
+    const search = (id, q) => { const i = g(id).querySelector('.gs-sp-search'); i.value = q; i.dispatchEvent(new Event('input')); return names(id); };
+    /* 1. Orden de edificio (como hoy): salen todos. */
+    GSServicePicker.mount('ca1', 'a', Object.assign({}, base));
+    out.bldg = search('a', 'cleaning');
+    /* 2. Unidad: no salen los de areas comunes; Ozone y Dusting si (se hacen adentro). */
+    const u = GSServicePicker.mount('ca2', 'b', Object.assign({ unitPlace: true }, base));
+    out.unitClean = search('b', 'cleaning'); out.unitOzone = search('b', 'ozone'); out.unitDust = search('b', 'dusting');
+    out.noWarn = !g('b').querySelector('.gs-sp-ca-warn');
+    /* setUnitPlace(false): vuelven. */
+    u.setUnitPlace(false); out.backOn = search('b', 'fitness');
+    /* 3. Borrador viejo en una unidad: lo escogido se ve con su aviso y Remove los quita (y avisa onChange). */
+    let changes = 0;
+    const d = GSServicePicker.mount('ca3', 'c', Object.assign({ unitPlace: true, onChange: () => { changes++; },
+      initialSelected: { Commercial: { 'Fitness Center Cleaning': '111-39', 'Mail Room Cleaning': '111-40', 'Carpet Shampoo': '111-55' } },
+      initialLevels: { 'Commercial|Fitness Center Cleaning': 'Level 1', 'Commercial|Mail Room Cleaning': 'Level 1', 'Commercial|Carpet Shampoo': 'Level 2' } }, base));
+    const w = g('c').querySelector('.gs-sp-ca-warn');
+    out.warnText = w ? w.textContent : '';
+    out.picked = d.commonAreaPicked();
+    search('c', 'fitness');
+    out.flagged = !!g('c').querySelector('.gs-sp-ca-flag');
+    search('c', '');
+    g('c').querySelector('.gs-sp-ca-rm').click();
+    out.afterSel = Object.keys(d.getSelected().Commercial || {});
+    out.afterLv = Object.keys(d.getLevels());
+    out.afterWarn = !!g('c').querySelector('.gs-sp-ca-warn');
+    out.changes = changes;
+    /* 4. My package / Shared con areas comunes no se ofrece en una unidad; uno sin ellas si. */
+    const sets = [{ key: 'ca', name: 'Common Areas -General Cleaning', items: [{ sku: '111-39', level: 'Level 1' }, { sku: '111-55', level: 'Level 1' }] },
+      { key: 'ok', name: 'Carpet only', items: [{ sku: '111-55', level: 'Level 2' }] }];
+    const sp = GSServicePicker.mount('ca4', 'd', Object.assign({ unitPlace: true, workToggle: true, showPackages: true, savedSets: sets }, base));
+    out.setsUnit = Array.from(g('d').querySelectorAll('.gs-sp-area-name')).map(x => x.textContent);
+    sp.setUnitPlace(false);
+    out.setsBldg = Array.from(g('d').querySelectorAll('.gs-sp-area-name')).map(x => x.textContent);
+    return out;
+  }, CA_CAT);
+  check('v1.73.0: building-level order (no unitPlace) shows the common-area services as today', v73.bldg.includes('Fitness Center Cleaning') && v73.bldg.includes('Mail Room Cleaning'), v73.bldg);
+  check('v1.73.0: unit/house order hides them (search too); Carpet Shampoo stays', !v73.unitClean.includes('Fitness Center Cleaning') && !v73.unitClean.includes('Mail Room Cleaning') && v73.noWarn, v73.unitClean);
+  check('v1.73.0: Ozone Machine and Dusting are still offered on a unit (done inside the unit)', v73.unitOzone.includes('Ozone Machine') && v73.unitDust.some(n => /^Dusting/.test(n)), v73);
+  check('v1.73.0: setUnitPlace(false) brings them back', v73.backOn.includes('Fitness Center Cleaning'), v73.backOn);
+  check('v1.73.0: an old draft on a unit shows what to remove (warning names them) and flags them in the list',
+    /common-area services, not for a unit or a house/.test(v73.warnText) && /Fitness Center Cleaning, Mail Room Cleaning/.test(v73.warnText) && v73.picked.join() === 'Fitness Center Cleaning,Mail Room Cleaning' && v73.flagged, v73);
+  check('v1.73.0: Remove takes out only those (with their levels) and tells onChange; the rest stays',
+    v73.afterSel.join() === 'Carpet Shampoo' && v73.afterLv.join() === 'Commercial|Carpet Shampoo' && !v73.afterWarn && v73.changes === 1, v73);
+  check('v1.73.0: a My package / Shared with common-area services is not offered on a unit, but is on a building',
+    v73.setsUnit.some(n => /Carpet only/.test(n)) && !v73.setsUnit.some(n => /Common Areas -General/.test(n)) && v73.setsBldg.some(n => /Common Areas -General/.test(n)), v73);
+  await p3.close();
   await b.close();
   console.log('\n' + ok + ' OK, ' + bad + ' FAIL');
   process.exit(bad ? 1 : 0);

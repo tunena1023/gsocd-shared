@@ -1,4 +1,4 @@
-/* node unit-services/unit-services.test.js -- GSUnitServices en Chromium (21/10/2026).
+/* node unit-services/unit-services.test.js -- GSUnitServices en Chromium (21/10/2026; 30/11/2026 unitPlace).
    Common Areas sale en la barra en cualquier modo (CFO: "todos los servicios los pueda ver todo mundo"); el tipo de
    propiedad, la division y los paquetes siguen igual. Necesita playwright (NODE_PATH) y Chromium. */
 'use strict';
@@ -49,6 +49,30 @@ const CAT = [
   check('Recurring also finds it', r.rec.length === 1, r);
   check('Residential finds its own Ozone (110-58)', r.res.length === 1, r);
   check('Mixed finds Ceiling Repair (Renovations, Common Areas)', r.mixed.length === 1, r);
+
+  /* CFO 30/11/2026: en una unidad o casa (unitPlace) no salen los de areas comunes (gsocd-shared/common-area). */
+  const p2 = await b.newPage();
+  await p2.setContent('<!doctype html><html><body><div id="a"></div><div id="b"></div></body></html>');
+  await p2.addScriptTag({ content: fs.readFileSync(path.join(__dirname, '..', 'common-area', 'common-area.js'), 'utf8') });
+  await p2.addScriptTag({ content: SRC });
+  const u = await p2.evaluate(cat => {
+    const type = (id, q) => { const i = document.querySelector('#' + id + ' .gs-us-search'); i.value = q; i.dispatchEvent(new Event('input')); return Array.from(document.querySelectorAll('#' + id + ' .gs-us-opt span')).map(x => x.textContent); };
+    const out = {};
+    const a = GSUnitServices.mount(document.getElementById('a'), { catalog: cat, division: 'Janitorial', propertyType: 'Commercial', unitPlace: true });
+    out.lobby = type('a', 'lobby'); out.ozone = type('a', 'ozone');
+    a.setUnitPlace(false); out.lobbyBldg = type('a', 'lobby');
+    /* Una unidad que ya traia Lobby: se queda, marcada, para quitarla con la x. */
+    const c = GSUnitServices.mount(document.getElementById('b'), { catalog: cat, division: 'Janitorial', propertyType: 'Commercial', unitPlace: true });
+    c.setItems([{ sku: '111-14', level: 'Level 1' }, { sku: '111-55', level: 'Level 1' }]);
+    out.chipFlag = !!document.querySelector('#b .gs-us-chip.gs-us-ca');
+    out.picked = c.commonAreaPicked();
+    document.querySelector('#b .gs-us-chip.gs-us-ca [data-x]').click();
+    out.left = c.getItems().map(x => x.sku);
+    return out;
+  }, CAT);
+  check('Unit/house (unitPlace): Lobby & reception is not offered; Ozone Machine is', u.lobby.length === 0 && u.ozone.length === 1, u);
+  check('setUnitPlace(false): Lobby & reception comes back', u.lobbyBldg.length === 1, u);
+  check('Already added on a unit: marked (not dropped) and removed with its x', u.chipFlag && u.picked.join() === 'Lobby & reception' && u.left.join() === '111-55', u);
   await b.close();
   console.log('\n' + ok + ' OK, ' + bad + ' FAIL');
   process.exit(bad ? 1 : 0);

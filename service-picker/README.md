@@ -77,8 +77,14 @@ picker.setSelected(sel, lvl)  // pre-llenar despues de montado
 picker.setDivision(div)       // cambiar de division sin volver a montar
 picker.setPropertyType(tipo)
 picker.setCatalog(catalogo)
+picker.setUnitPlace(true)     // v1.73.0: la orden es de una unidad o casa -> sin servicios de areas comunes
+picker.commonAreaPicked()     // v1.73.0: nombres de lo de areas comunes que sigue escogido ahi
 picker.destroy()
 ```
+
+**v1.73.0 (CFO 30/11/2026):** con `unitPlace: true` (o `setUnitPlace(true)`) no se ofrecen los servicios solo de areas
+comunes de `gsocd-shared/common-area` (hay que cargar `common-area/common-area.js` antes); lo que ya estaba escogido se
+ve con su aviso y un "Remove", y un My package / Shared que los traiga no sale. Sin la opcion, igual que antes.
 
 ## Reaccionar a los cambios (alternativa a `onChange`)
 
