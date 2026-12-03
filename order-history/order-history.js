@@ -164,6 +164,9 @@
     /* Notas por servicio (dueño 01/10/2026): solo oficina y Tech. */
     'Service Note':               'Service note',
     'Internal Note':              'Internal note',
+    /* Chat de la orden (CFO 02/12/2026): lo que la oficina le manda al cliente con "Send to client" (lib/order-chat).
+       El cliente SI lo ve; sin quien lo mando. */
+    'GS Note':                    'Note from GS Solutions',
     /* Lo que se cambio EN QuickBooks a un documento de la app (Admin
        lib/qb-change-watch, 08/10/2026): solo oficina (FieldChanged
        'Office Change (Internal)' lo esconde de Tech; "QuickBooks " del cliente). */
@@ -264,6 +267,8 @@
     if (String(h.ChangeType || '') === 'Service Note') return true;
     /* Notas internas para supervisores (05/10/2026): nunca el cliente. */
     if (String(h.ChangeType || '') === 'Internal Note') return true;
+    /* El chat de la orden nunca le llega (02/12/2026); un renglon "Chat ..." no deberia existir, pero si existiera, no sale. */
+    if (/^chat/i.test(String(h.ChangeType || ''))) return true;
     return false;
   }
 
@@ -485,6 +490,15 @@
     return [changeLine('🔄', v.serviceName, ol || '(none)', nl || '(none)')];
   }
 
+  /* El archivo de un 'GS Note': NoteFile (lo arma el servidor, con la liga de la foto fresca) o lo guardado en NewValue. */
+  function gsNoteFile(h) {
+    var f = h.NoteFile;
+    if (!f) { try { var v = JSON.parse(h.NewValue || 'null'); if (v && v.fileKind) f = { kind: v.fileKind, name: v.fileName, size: v.fileSize, docId: v.docId, photoUrl: v.photoUrl, thumbUrl: v.thumbUrl }; } catch (e) { f = null; } }
+    if (!f || !f.kind) return null;
+    return { kind: f.kind === 'photo' ? 'photo' : 'doc', name: String(f.name || (f.kind === 'photo' ? 'Photo' : 'Document')), size: Number(f.size) || 0,
+      docId: f.docId ? String(f.docId) : '', photoUrl: f.photoUrl || '', thumbUrl: f.thumbUrl || f.photoUrl || '' };
+  }
+
   function detailLinesFor(h, catalog, mode) {
     var inspRow = isInspectionRow(h);
     var oldPay = parseServicesPayload(h.OldValue);
@@ -496,6 +510,11 @@
     var lines = inspRow ? inspectionLines(h, mode) : [];
 
     if (h.ChangeType === 'Service Change Requested') return lines.concat(serviceChangeRequestLines(h));
+    /* "Note from GS Solutions": el texto va como nota; aqui solo el archivo (nunca el JSON). */
+    if (h.ChangeType === 'GS Note') {
+      var gf = gsNoteFile(h);
+      return gf ? [(gf.kind === 'photo' ? 'Photo' : 'Attachment') + ': ' + esc(gf.name)] : [];
+    }
 
     /* Nota por servicio (01/10/2026, captura del dueño: el detalle salia como
        "(none) → {json crudo}"). NewValue { sku, name, text }: el servicio y su
@@ -1552,12 +1571,14 @@
         var seen = {}; prevNote.split(' | ').forEach(function (x) { seen[x] = true; });
         noteTxt = noteTxt.split(' | ').filter(function (x) { return !seen[x]; }).join(' | ');
       }
+      var isGs = String(h.ChangeType || '') === 'GS Note';
       return {
         date: h.ChangeDate, dateText: fmtDateTime(h.ChangeDate),
         type: String(h.ChangeType || ''),
+        gsNote: isGs ? { text: String(h.Notes || ''), file: gsNoteFile(h) } : undefined,
         /* Una orden que nacio como estimado (Admin > Create Order con el switch). */
         label: h._label || (String(h.ChangeType || '') === 'Internal Note' && String(h.FieldChanged || '') === 'Sent' ? 'Internal note sent' : '') || (String(h.ChangeType || '') === 'Created' && /^Created as an estimate/.test(String(h.Notes || '')) ? 'Estimate created' : labelFor(h.ChangeType)),
-        by: h.ChangedBy ? actorLabel(h.ChangedBy) + createdFor(h) : '',
+        by: isGs && mode === 'client' ? 'GS Solutions' : (h.ChangedBy ? actorLabel(h.ChangedBy) + createdFor(h) : ''),
         note: noteTxt || '', lines: lines, regression: isRegression
       };
     });
@@ -1570,6 +1591,7 @@
     var list = historyEntries(orderId, history, opts);
     if (!list.length) return '<p class="empty-note">No history.</p>';
     return list.map(function (e, idx) {
+      if (e.gsNote) return gsNoteHtml(orderId, e, mode);
       var hasDetail = e.lines.length > 0;
       var detailId = idPrefix + '-' + idx;
       return '<div class="goh-item' + (hasDetail ? ' has-detail' : '') + (e.regression ? ' goh-regression' : '') + '"' +
@@ -1587,6 +1609,47 @@
         (hasDetail ? '<div id="' + detailId + '" class="goh-detail">' + e.lines.map(function (l) { return '<div class="goh-detail-line">' + l + '</div>'; }).join('') + '</div>' : '') +
       '</div>';
     }).join('');
+  }
+
+  /* "Note from GS Solutions" (CFO 02/12/2026, mock proto-client-history): texto + documento (chip) o foto. El cliente
+     no ve quien lo mando. El documento lo abre el portal (setDocOpener: Orders con order-docs 'view'); la foto, el
+     lightbox (GSLightbox) o una vista grande sencilla. */
+  var DOC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+  function fmtSize(n) { n = Number(n) || 0; if (!n) return ''; return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function extLabel(name) { var m = /\.([a-z0-9]{1,5})$/i.exec(String(name || '')); return m ? m[1].toUpperCase() : 'File'; }
+  function gsNoteHtml(orderId, e, mode) {
+    var n = e.gsNote, f = n.file, body = '';
+    if (n.text) body += '<div class="gs-gcn-text">' + esc(n.text).replace(/\r?\n/g, '<br>') + '</div>';
+    if (f && f.kind === 'doc') {
+      body += '<button type="button" class="gs-gcn-doc" data-order="' + esc(orderId || '') + '" data-doc="' + esc(f.docId) + '" data-name="' + esc(f.name) + '" onclick="GSOrderHistory.openNoteDoc(this)">' + DOC_SVG +
+        '<span><b>' + esc(f.name) + '</b><small>' + esc(extLabel(f.name)) + (fmtSize(f.size) ? ' · ' + esc(fmtSize(f.size)) : '') + '</small></span></button>';
+    }
+    if (f && f.kind === 'photo' && f.thumbUrl) {
+      body += '<img class="gs-gcn-photo" alt="Photo from GS Solutions" loading="lazy" src="' + esc(f.thumbUrl) + '" data-full="' + esc(f.photoUrl || f.thumbUrl) + '" onclick="GSOrderHistory.openNotePhoto(this)">';
+    }
+    return '<div class="goh-item gs-gcn-item"><div class="goh-head"><div class="goh-head-main">' +
+      '<span class="goh-date">' + esc(e.dateText) + '</span><span class="goh-rev">' + esc(orderId || '') + '</span> — <span class="goh-type">' + esc(e.label) + '</span>' +
+      (mode !== 'client' && e.by ? '<span class="goh-by">by ' + esc(e.by) + '</span>' : '') +
+      '</div></div>' + (body ? '<div class="gs-gcn-body">' + body + '</div>' : '') + '</div>';
+  }
+  var docOpener = null;
+  function setDocOpener(fn) { docOpener = typeof fn === 'function' ? fn : null; }
+  function openNoteDoc(btn) {
+    var d = { orderId: btn.getAttribute('data-order') || '', id: btn.getAttribute('data-doc') || '', name: btn.getAttribute('data-name') || '' };
+    if (docOpener && d.id) { docOpener(d); return; }
+    try { console.warn('GSOrderHistory: no document opener for this page (setDocOpener)', d); } catch (e) { /* nada */ }
+  }
+  function openNotePhoto(img) {
+    var url = img.getAttribute('data-full') || img.src;
+    if (root.GSLightbox && typeof root.GSLightbox.open === 'function') { root.GSLightbox.open([{ downloadUrl: url, name: 'Photo from GS Solutions' }], 0); return; }
+    var o = document.getElementById('gs-gcn-ov');
+    if (!o) {
+      o = document.createElement('div'); o.id = 'gs-gcn-ov';
+      o.onclick = function () { o.style.display = 'none'; };
+      document.body.appendChild(o);
+    }
+    o.innerHTML = '<img src="' + esc(url) + '" alt="Photo from GS Solutions">';
+    o.style.display = 'flex';
   }
 
   /* Para el PDF: lo mismo, con el detalle en texto plano (sin HTML ni
@@ -1631,7 +1694,16 @@
       '.goh-note{font-size:12px;color:var(--gray,#6B6B6B);margin-top:5px;line-height:1.5}' +
       '.goh-detail{display:none;margin-top:10px;padding:12px 14px;background:var(--bg,#F8F7F4);border-radius:4px;border-left:3px solid var(--gold,#C9A84C)}' +
       '.goh-detail.open{display:block}' +
-      '.goh-detail-line{font-size:12px;margin:5px 0;line-height:1.5}';
+      '.goh-detail-line{font-size:12px;margin:5px 0;line-height:1.5}' +
+      '.gs-gcn-body{margin-top:8px;padding:10px 12px;background:var(--bg,#F8F7F4);border-left:3px solid var(--gold,#C9A84C);border-radius:4px}' +
+      '.gs-gcn-text{font-size:13px;line-height:1.5;color:var(--black,#111);word-wrap:break-word}' +
+      '.gs-gcn-doc{display:flex;align-items:center;gap:10px;margin-top:8px;background:#fff;border:1px solid var(--border,#E0DDD6);border-radius:6px;padding:8px 12px;font:inherit;text-align:left;cursor:pointer;max-width:100%;box-sizing:border-box}' +
+      '.gs-gcn-doc:hover{border-color:var(--gold,#C9A84C)}' +
+      '.gs-gcn-doc svg{width:26px;height:26px;color:#B3412E;flex:0 0 auto}' +
+      '.gs-gcn-doc span{min-width:0}.gs-gcn-doc b{display:block;font-size:12.5px;font-weight:600;color:var(--black,#111);word-break:break-word}.gs-gcn-doc small{font-size:11px;color:var(--gray,#6B6B6B)}' +
+      '.gs-gcn-photo{display:block;width:200px;max-width:100%;margin-top:8px;border-radius:6px;cursor:zoom-in;aspect-ratio:4/3;object-fit:cover;background:#eee}' +
+      '#gs-gcn-ov{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:99999;cursor:zoom-out;padding:16px;box-sizing:border-box}' +
+      '#gs-gcn-ov img{max-width:92vw;max-height:88vh;border-radius:6px}';
     document.head.appendChild(style);
   }
   if (typeof document !== 'undefined') {
@@ -1645,6 +1717,10 @@
     entries: historyEntries,
     entriesPlain: historyEntriesPlain,
     toggleDetail: toggleDetail,
+    /* "Note from GS Solutions" (02/12/2026): el portal dice como se abre un documento ({ orderId, id, name }). */
+    setDocOpener: setDocOpener,
+    openNoteDoc: openNoteDoc,
+    openNotePhoto: openNotePhoto,
     /* Publicos desde v1.33.0 -- antes eran privados de este modulo,
        cada portal que necesitaba leer un snapshot de servicios
        pendiente (OldValue/NewValue de un renglon Change Requested)
