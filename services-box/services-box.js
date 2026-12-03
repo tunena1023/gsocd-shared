@@ -37,10 +37,11 @@
 
   var STYLE_ID = 'gs-services-box-style';
   var CSS =
-    /* la caja (antes estilos en linea + .hist-head/.hist-toggle/.hist-detail de Admin) */
+    /* la caja (antes estilos en linea + .hist-head/.hist-toggle/.hist-detail de Admin); en una columna angosta (el chat
+       abierto como tercera columna, CFO 03/12/2026) los botones bajan abajo del titulo en vez de encimarse */
     '.gs-svb{border:1px solid var(--border,#E0DDD6);border-radius:8px;overflow:hidden}' +
-    '.gs-svb-head{display:flex;align-items:baseline;gap:8px;padding:10px 14px;background:var(--bg,var(--off,#F8F7F4));cursor:pointer;margin:0}' +
-    '.gs-svb-title{flex:1;min-width:0;line-height:1.6}' +
+    '.gs-svb-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 8px;padding:10px 14px;background:var(--bg,var(--off,#F8F7F4));cursor:pointer;margin:0}' +
+    '.gs-svb-title{flex:1 1 110px;min-width:0;line-height:1.6}' +
     '.gs-svb-title .gs-svb-label{margin:0}' +
     '.gs-svb-actions{display:flex;align-items:center;gap:10px}' +
     '.gs-svb-actions .gs-svb-btn{width:auto;padding:4px 12px;font-size:12px}' +

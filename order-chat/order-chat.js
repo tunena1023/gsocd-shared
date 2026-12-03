@@ -213,7 +213,7 @@
   }
   function bodyHtml(inst) {
     if (!inst.data && !inst.pending.length) {
-      return inst.failed ? '<p class="ch-empty">Could not load the chat. <button type="button" data-act="reload">Retry</button></p>' : '<p class="ch-empty">Loading…</p>';
+      return inst.failed ? '<p class="ch-empty">Could not load the chat. <button type="button" data-act="reload">Retry</button></p>' : '<p class="ch-empty ch-loading">Loading…</p>';
     }
     var s = shown(inst), a = all(inst), f = FILT[inst.oid] || 0, h = '', last = '';
     if (!s.length) return a.length ? '<p class="ch-empty">No messages in the last ' + f + ' days. <button type="button" data-act="filter" data-d="0">Show all ' + a.length + '</button></p>' : '<p class="ch-empty">No messages yet.</p>';
@@ -471,7 +471,7 @@
     '.ch-n{display:inline-block;min-width:18px;padding:1px 6px;border-radius:9px;background:#F3ECD8;color:var(--gold-dk,#8C6F2A);font-size:10.5px;font-weight:700;letter-spacing:0;text-align:center}.ch-n[hidden]{display:none}' +
     '.ch-x{border:0;background:none;font-size:22px;line-height:1;color:var(--gray,#6B6B6B);cursor:pointer;padding:0 2px}' +
     '.ch-sub{margin:4px 0 10px;font-size:12px;color:var(--gray,#6B6B6B)}' +
-    '.ch-tools{display:flex;align-items:center;gap:8px;margin:0 0 8px}.ch-shown{margin-left:auto;font-size:11px;color:var(--gray,#6B6B6B);white-space:nowrap}' +
+    '.ch-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px}.ch-shown{margin-left:auto;font-size:11px;color:var(--gray,#6B6B6B);white-space:nowrap}' +
     '.ch-filt{display:inline-flex;gap:1px;background:var(--bg,#F8F7F4);border:1px solid var(--border,#E0DDD6);border-radius:16px;padding:2px}' +
     '.ch-filt button{border:0;background:none;border-radius:14px;padding:4px 8px;font:inherit;font-size:11px;font-weight:600;color:var(--gray,#6B6B6B);cursor:pointer;white-space:nowrap}' +
     '.ch-filt button.on{background:#fff;color:var(--black,#111);box-shadow:0 1px 2px rgba(0,0,0,.1)}' +

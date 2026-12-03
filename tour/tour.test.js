@@ -198,6 +198,33 @@ const dev = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.ge
   t('cada frase tiene su español', all.every(s => S.ES[s.title] && S.ES[s.text] && (!s.act || S.ES[s.act])), all.filter(s => !S.ES[s.text]).map(s => s.key));
   t('selectores dentro del chat abierto', S.inside('.a, .b', '.x, .y') === '.a .x, .a .y, .b .x, .b .y' && all.every(s => s.sel.split(',').every(x => x.trim().startsWith('.x '))));
 
+  /* 13) a que apunta (CFO 03/12/2026, "quedo mal apuntado"): en la lista con scroll del chat, el mensaje que se ve
+     COMPLETO (con su `frame`), el mas nuevo con `last`; el primer grupo del selector que tenga algo gana */
+  {
+    const box = { top: 100, bottom: 500 };
+    const mk = (name, top, h, parent) => ({ name, isConnected: true, parentElement: parent, getClientRects: () => [1],
+      getBoundingClientRect: () => ({ top, bottom: top + h, left: 0, right: 100, width: 100, height: h }),
+      closest(q) { return q === '.ch-row' && this.row ? this.row : null; } });
+    const list = { name: 'list', parentElement: null, scrollHeight: 2000, clientHeight: 400, getBoundingClientRect: () => ({ top: box.top, bottom: box.bottom, height: 400 }) };
+    const rowA = mk('rowA', 40, 120, list), rowB = mk('rowB', 200, 80, list), rowC = mk('rowC', 330, 90, list);
+    const tA = mk('tA', 140, 14, rowA), tB = mk('tB', 260, 14, rowB), tC = mk('tC', 400, 14, rowC);
+    tA.row = rowA; tB.row = rowB; tC.row = rowC;
+    const lists = { '.mine .tick': [], '.tick': [tA, tB, tC], 'a:not(.x, .y)': [tB] };
+    const doc = { documentElement: {}, body: {}, head: { appendChild() {} }, querySelectorAll: q => lists[q] || [], querySelector: () => null, getElementById: () => null, addEventListener() {} };
+    const w = { document: doc, setTimeout, clearTimeout, setInterval, clearInterval, Promise, Date, JSON, Math, Object, Array, String,
+      getComputedStyle: x => ({ visibility: 'visible', display: 'block', position: 'static', overflowY: x === list ? 'auto' : 'visible' }), innerHeight: 900 };
+    w.window = w; w.self = w;
+    vm.runInNewContext(ENGINE, w);
+    const G = w.GSTour;
+    t('selector: las comas de adentro de :not() no lo parten', JSON.stringify(G._groups('.a, b:not(.c, .d), [x="1,2"]')) === JSON.stringify(['.a', 'b:not(.c, .d)', '[x="1,2"]']));
+    t('sin frame: el primero que se ve completo', G._pick('.tick', {}) === tA);
+    t('con frame (el mensaje entero): nunca uno cortado arriba de la lista', G._pick('.tick', { frame: '.ch-row' }) === tB, (G._pick('.tick', { frame: '.ch-row' }) || {}).name);
+    t('last: el mas nuevo de los que se ven completos', G._pick('.tick', { frame: '.ch-row', last: true }) === tC);
+    t('grupos en orden: el primero que tenga algo gana', G._pick('.mine .tick, .tick', { last: true }) === tC && G._pick('a:not(.x, .y), .tick', {}) === tB);
+    lists['.tick'] = [tA]; /* solo el cortado: se usa ese (y se acomoda al centro al enseñarlo) */
+    t('si solo hay uno cortado, ese', G._pick('.tick', { frame: '.ch-row' }) === tA);
+  }
+
   console.log('\n' + ok + ' ok, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

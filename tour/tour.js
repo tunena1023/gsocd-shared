@@ -27,8 +27,12 @@
        t          s => s                            traduccion (por defecto GSI18n.t si la pagina lo tiene: ESP)
      }
      replay(id) · stop() · active() · es(map) (frases en español para GSI18n) · _st (pruebas)
-   paso = { key, sel, title, text, act?, click?, if?, before?, unless?, wait?, end?, crumb?, side? }
-     sel    CSS (varios con comas: gana el primero que SE VE). Si no esta, el paso se salta.
+   paso = { key, sel, title, text, act?, click?, if?, before?, unless?, wait?, ready?, frame?, last?, end?, crumb?, side? }
+     sel    CSS (varios con comas: gana el primero que tenga algo que SE VE). Si no esta, el paso se salta. Dentro de una
+            lista con scroll propio gana lo que se ve completo; frame: 'css' = lo que tiene que verse completo con la cosa
+            (p. ej. el mensaje entero de unas palomitas): se acomoda al centro de la lista. last: el ultimo (el mas nuevo).
+     ready(el) false = todavia no (cargando): espera hasta `wait` y luego sale como este.
+     El recuadro y el globo siguen a la cosa si se mueve (fotos que cargan, scroll) mientras el paso esta abierto.
      act    la ultima linea en negritas ("Click Chat."). click: true = sigue cuando la persona pica la cosa;
             puede ser function(el) -> bool (p. ej. no si el chat ya esta abierto; entonces act no sale).
      if()   false = se salta. before(): abre lo que el paso necesita. unless: si esto se ve, se salta.
@@ -89,9 +93,50 @@
     var cs = root.getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   }
-  function pick(sel) {
+  /* 'a, b:not(c, d)' -> ['a', 'b:not(c, d)'] (las comas de adentro de () y [] no parten) */
+  function groups(sel) {
+    var out = [], depth = 0, cur = '';
+    for (var i = 0; i < sel.length; i++) {
+      var c = sel.charAt(i);
+      if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth--;
+      if (c === ',' && depth === 0) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += c;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  /* lo que tiene scroll propio (la lista de mensajes del chat) y no es la pagina */
+  function scrollers(el) {
+    var out = [];
+    for (var p = el && el.parentElement; p && p !== doc.body && p !== doc.documentElement; p = p.parentElement) {
+      var oy = root.getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || oy === 'hidden') && p.scrollHeight > p.clientHeight + 1) out.push(p);
+    }
+    return out;
+  }
+  /* cortado por una caja con scroll (un mensaje de arriba que ya se fue de la lista) */
+  function clipped(el) {
+    var r = el.getBoundingClientRect(), l = scrollers(el);
+    for (var i = 0; i < l.length; i++) {
+      var b = l[i].getBoundingClientRect();
+      if (r.top < b.top - 1 || r.bottom > b.bottom + 1) return true;
+    }
+    return false;
+  }
+  function frameOf(el, s) { return (s && s.frame && el && el.closest && el.closest(s.frame)) || el; }
+  /* sel con comas: gana el primer grupo que tenga algo que se vea; dentro del grupo, lo que se ve completo (con su
+     `frame`, p. ej. el mensaje entero) antes que lo cortado; `last` = el ultimo (el mensaje mas nuevo) */
+  function pick(sel, s) {
     if (!sel) return null;
-    try { var l = doc.querySelectorAll(sel); for (var i = 0; i < l.length; i++) if (visible(l[i])) return l[i]; } catch (e) { /* selector malo: se salta */ }
+    var g = groups(sel);
+    for (var k = 0; k < g.length; k++) {
+      var l; try { l = doc.querySelectorAll(g[k]); } catch (e) { continue; /* selector malo: se salta */ }
+      var vis = [];
+      for (var i = 0; i < l.length; i++) if (visible(l[i])) vis.push(l[i]);
+      if (!vis.length) continue;
+      var whole = vis.filter(function (x) { return !clipped(frameOf(x, s)); });
+      var from = whole.length ? whole : vis;
+      return s && s.last ? from[from.length - 1] : from[0];
+    }
     return null;
   }
   function find(s, my) {
@@ -100,10 +145,12 @@
       (function tick() {
         if (my !== st.token) return res(null);
         if (s.unless && pick(s.unless)) return res(null);
-        var el = pick(s.sel);
-        if (el) return res(el);
-        var limit = s.wait != null ? s.wait : 1200;
-        if (Date.now() - t0 > limit) return res(null);
+        var el = pick(s.sel, s);
+        var limit = s.wait != null ? s.wait : 1200, late = Date.now() - t0 > limit;
+        var ready = true;
+        if (el && s.ready) { try { ready = !!s.ready(el); } catch (e) { ready = true; } }
+        if (el && (ready || late)) return res(el);
+        if (late) return res(null);
         setTimeout(tick, 100);
       })();
     });
@@ -121,9 +168,21 @@
     } catch (e) { /* nada */ }
     return b;
   }
-  function bringIntoView(el) {
-    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* navegador viejo */ }
-    var r = el.getBoundingClientRect(), top = topCover() + 12, room = root.innerHeight - top - 8;
+  /* Primero adentro de lo que tiene scroll propio (la lista de mensajes): la cosa CON su `frame` (el mensaje entero)
+     queda completa y al centro, nunca pegada a la orilla ni cortada (CFO 03/12/2026: "quedo mal apuntado"). */
+  function scrollInside(f) {
+    var l = scrollers(f);
+    for (var i = 0; i < l.length; i++) {
+      var p = l[i], pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect(), pad = 12;
+      if (fr.top >= pr.top + pad && fr.bottom <= pr.bottom - pad) continue;
+      var d = fr.height > pr.height - 2 * pad ? fr.top - (pr.top + pad) : (fr.top - pr.top) - (pr.height - fr.height) / 2;
+      p.scrollTop += d;
+    }
+  }
+  function bringIntoView(el, s) {
+    var f = frameOf(el, s);
+    scrollInside(f);
+    var r = f.getBoundingClientRect(), top = topCover() + 12, room = root.innerHeight - top - 8;
     var tall = r.height > room - 210;
     if (r.top < top || r.bottom > root.innerHeight - 8 || tall) {
       var want = tall ? top + 200 : top + Math.max(0, (room - r.height) / 3);
@@ -164,7 +223,7 @@
     var text = tr(typeof s.text === 'function' ? s.text(el) : s.text);
     var desc = esc(text) + (click && s.act ? ' <b>' + esc(tr(s.act)) + '</b>' : '');
     disarm();
-    var tall = el ? bringIntoView(el) : false;
+    var tall = el ? bringIntoView(el, s) : false;
     var crumb = s.crumb || T.def.label || '';
     var cfg = {
       popover: {
@@ -177,13 +236,29 @@
     if (el) { cfg.element = el; cfg.disableActiveInteraction = !click; }
     drv().highlight(cfg);
     if (click) arm(el, i);
-    /* una pantalla que se repinta sola (el chat pregunta cada ~15 s) cambia la cosa: se vuelve a buscar */
-    if (!el) return;
-    var my = st.token, tries = 0;
-    var iv = setInterval(function () {
-      if (!st.active || st.token !== my || st.i !== i) return clearInterval(iv);
-      if (!el.isConnected) { clearInterval(iv); go(i, 1); } else if (++tries > 40) clearInterval(iv);
-    }, 400);
+    if (el) follow(el, i);
+  }
+  /* El recuadro y el globo se quedan pegados a la cosa mientras el paso esta abierto: si se mueve (cargan fotos, el
+     chat se acomoda solo, scroll de la pagina o de la lista, otro tamaño de pantalla) se vuelven a poner encima; si la
+     pantalla se repinta (el chat pregunta cada ~15 s) y la cosa ya no esta, se vuelve a buscar. */
+  function rectKey(el) { var r = el.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + ',' + Math.round(r.height); }
+  function unfollow() { if (st.unfollow) { st.unfollow(); st.unfollow = null; } }
+  function follow(el, i) {
+    unfollow();
+    var my = st.token, last = rectKey(el), raf = 0;
+    var check = function () {
+      raf = 0;
+      if (!st.active || st.token !== my || st.i !== i) return unfollow();
+      if (!el.isConnected) { unfollow(); go(i, 1); return; }
+      var k = rectKey(el);
+      if (k !== last) { last = k; try { if (st.drv && st.drv.isActive()) st.drv.refresh(); } catch (e) { /* nada */ } }
+    };
+    var soonCheck = function () { if (!raf) raf = root.requestAnimationFrame ? root.requestAnimationFrame(check) : setTimeout(check, 16); };
+    var on = function (o, k) { try { o.addEventListener(k, soonCheck, true); } catch (e) { /* nada */ } };
+    var off = function (o, k) { try { o.removeEventListener(k, soonCheck, true); } catch (e) { /* nada */ } };
+    on(doc, 'scroll'); on(root, 'resize');
+    var iv = setInterval(check, 250);
+    st.unfollow = function () { off(doc, 'scroll'); off(root, 'resize'); clearInterval(iv); };
   }
   function firstShown() { return st.first == null ? 0 : st.first; }
   /* pasos "click": el clic de la persona en la cosa (la app hace lo de siempre) lo pasa al siguiente */
@@ -225,7 +300,7 @@
   function next() { if (!st.busy) go(st.i + 1, 1); }
   function prev() { if (!st.busy) go(st.i - 1, -1); }
   function stop() {
-    st.active = false; st.token++; disarm(); st.busy = false;
+    st.active = false; st.token++; disarm(); unfollow(); st.busy = false;
     try { if (st.drv && st.drv.isActive()) st.drv.destroy(); } catch (e) { /* ya no esta */ }
   }
   function markDone(how) {
@@ -397,6 +472,6 @@
 
   root.GSTour = {
     __shared: true, setup: setup, replay: replay, stop: stop, es: es,
-    active: function () { return st.active; }, _st: st, _tours: tours, _check: check
+    active: function () { return st.active; }, _st: st, _tours: tours, _check: check, _pick: pick, _groups: groups
   };
 })(typeof window !== 'undefined' ? window : this);

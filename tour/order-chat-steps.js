@@ -71,17 +71,36 @@
     for (var k in extra || {}) s[k] = extra[k];
     return s;
   }
+  /* El chat ya cargo (sin "Loading…"): antes de cada paso de adentro, por si el recorrido sigue a medias o la red va
+     lenta; maximo 6 s y luego sigue con lo que haya. */
+  function loaded(c) {
+    var sel = inside(c, '.ch-body');
+    return function () {
+      return new Promise(function (res) {
+        var t0 = Date.now();
+        (function tick() {
+          var l = []; try { l = document.querySelectorAll(sel); } catch (e) { /* nada */ }
+          var ok = l.length && [].every.call(l, function (b) { return !b.querySelector('.ch-loading'); });
+          if (ok || Date.now() - t0 > 6000) return res();
+          setTimeout(tick, 100);
+        })();
+      });
+    };
+  }
+  /* Cada paso apunta a un mensaje que se ve COMPLETO (frame: el mensaje entero; last: el mas nuevo de los que se ven) y
+     lo deja al centro de la lista; nunca uno cortado arriba (CFO 03/12/2026: "quedo mal apuntado"). */
   function orderChat(o) {
     register();
-    var c = (o && o.chat) || '';
+    var c = (o && o.chat) || '', ready = loaded(c), msg = { frame: '.ch-row', last: true, before: ready };
     return [
-      step('chat', inside(c, '.ch-body'), { wait: 4000 }),
-      step('client', inside(c, '.ch-row.client .ch-b')),
-      step('write', inside(c, '.ch-comp textarea')),
-      step('ticks', inside(c, '.ch-row.mine .ch-ticks, .ch-ticks'), { click: true }),
-      step('seen', inside(c, '.ch-seen'), { wait: 1500 }),
-      step('send', inside(c, '.ch-tclink')),
-      step('clip', inside(c, '.ch-clip'))
+      step('chat', inside(c, '.ch-body'), { wait: 6000, ready: function (el) { return !el.querySelector('.ch-loading'); } }),
+      step('client', inside(c, '.ch-row.client .ch-b'), msg),
+      step('write', inside(c, '.ch-comp textarea'), { before: ready }),
+      step('ticks', inside(c, '.ch-row.mine .ch-ticks, .ch-ticks'), Object.assign({ click: true }, msg)),
+      step('seen', inside(c, '.ch-seen'), Object.assign({}, msg, { wait: 1500 })),
+      /* el "Send to client" del mismo mensaje de las palomitas (el que tiene abierto "Seen by") */
+      step('send', inside(c, '.ch-row:has(.ch-seen) .ch-tclink, .ch-tclink'), msg),
+      step('clip', inside(c, '.ch-clip'), { before: ready })
     ];
   }
   function orderChatEnd(o) {
