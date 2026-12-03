@@ -145,7 +145,8 @@
   }
   function addNever(pop) {
     var T = st.T;
-    if (!T || T.done || !pop || !pop.wrapper || !pop.footer) return;
+    var s = st.list[st.i];
+    if (!T || T.done || (s && s.end) || !pop || !pop.wrapper || !pop.footer) return;
     var b = doc.createElement('button');
     b.type = 'button'; b.className = 'gs-tour-never'; b.textContent = tr("Don't show this again");
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); never(); });
@@ -369,7 +370,7 @@
       '.driver-popover.gs-tour .driver-popover-close-btn{color:#999;width:30px;height:30px;font-size:20px}.driver-popover.gs-tour .driver-popover-close-btn:hover{color:#111}' +
       '.driver-popover.gs-tour .driver-popover-footer{margin-top:12px;gap:8px;align-items:center}' +
       '.driver-popover.gs-tour .driver-popover-progress-text{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#8C6F2A}' +
-      '.driver-popover.gs-tour .driver-popover-footer button{font-family:inherit;text-shadow:none;font-size:12.5px;border-radius:6px;padding:6px 12px;border:1px solid #E0DDD6;background:#fff;color:#111}' +
+      '.driver-popover.gs-tour .driver-popover-footer button{font-family:inherit;text-shadow:none;font-size:12.5px;border-radius:6px;padding:6px 12px;border:1px solid #E0DDD6;background:#fff;color:#111;white-space:nowrap}' +
       '.driver-popover.gs-tour .driver-popover-footer .driver-popover-next-btn{background:#C9A84C;border-color:#C9A84C;font-weight:600}' +
       '.driver-popover.gs-tour .driver-popover-footer button:hover{border-color:#8C6F2A}' +
       '.driver-popover.gs-tour .gs-tour-never{display:block;margin-top:10px;padding:0;border:none;background:none;font-family:inherit;font-size:12px;color:#6B6B6B;text-decoration:underline;cursor:pointer}' +
