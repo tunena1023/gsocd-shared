@@ -738,6 +738,40 @@
     'Board': 'Tablero', 'Calendar': 'Calendario', 'Hours': 'Horas', 'Routing': 'Rutas', 'Recurring': 'Recurrentes' };
   ES['Click to edit (original text)'] = 'Haz clic para editar (texto original)';
   if (!has(ES, 'Internal note')) ES['Internal note'] = 'Nota interna';
+  /* Chat de la orden (gsocd-shared order-chat, CFO 02/12/2026) y "Note from GS Solutions" del historial. */
+  var CHAT_ES = {
+    'Order chat': 'Chat de la orden', 'Our team only. The client never sees this chat.': 'Solo nuestro equipo. El cliente nunca ve este chat.',
+    '7 days': '7 días', '14 days': '14 días', '21 days': '21 días', 'Yesterday': 'Ayer',
+    'Message…': 'Mensaje…', 'Send': 'Enviar', 'Photo': 'Foto', 'Document': 'Documento', 'Photo or document': 'Foto o documento', 'Attach': 'Adjuntar',
+    "Messages stay forever: they can't be edited or deleted.": 'Los mensajes se quedan para siempre: no se pueden editar ni borrar.',
+    'Seen by': 'Visto por', 'Not yet': 'Aún no', 'nobody yet': 'nadie todavía', 'Who has seen it': 'Quién lo ha visto', 'No messages yet.': 'Todavía no hay mensajes.',
+    'Their note when ordering': 'Su nota al pedir', 'Their note about access': 'Su nota sobre el acceso', 'Their reason for the delay': 'Su razón del retraso',
+    'Note on the order': 'Nota de la orden', 'Note about access': 'Nota sobre el acceso',
+    'Technician': 'Técnico', 'Supervisor': 'Supervisor', 'Sending…': 'Enviando…', 'Not sent · Retry': 'No se envió · Reintentar',
+    'Could not load the chat.': 'No se pudo cargar el chat.', 'Send to client': 'Mandar al cliente',
+    'The client will see this in their order history.': 'El cliente lo verá en el historial de su orden.',
+    'The client will see it in their order history': 'El cliente lo verá en el historial de su orden',
+    'Note from GS Solutions': 'Nota de GS Solutions', 'Photo from GS Solutions': 'Foto de GS Solutions',
+    'Files cannot be sent from this page.': 'Desde esta pantalla no se pueden mandar archivos.', 'That file is empty.': 'Ese archivo está vacío.',
+    'The limit is 25 MB.': 'El límite es de 25 MB.', 'That kind of file cannot be sent.': 'Ese tipo de archivo no se puede mandar.', 'That is not a photo.': 'Eso no es una foto.',
+    'Write a message or attach a file.': 'Escribe un mensaje o adjunta un archivo.', 'You are not allowed to send messages to clients.': 'No tienes permiso de mandarle mensajes al cliente.',
+    'This client does not get notes from GS Solutions.': 'Este cliente no recibe notas de GS Solutions.', 'It is being sent. Try again in a moment.': 'Se está mandando. Intenta en un momento.'
+  };
+  Object.keys(CHAT_ES).forEach(function (k) { if (!has(ES, k)) ES[k] = CHAT_ES[k]; });
+  var CHAT_WHEN = /^(Today|Yesterday|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}), (\d{1,2}:\d{2} [AP]M)$/;
+  PATTERNS.unshift(
+    [CHAT_WHEN, function (m, d, t) { return tr(d) + ', ' + tr(t); }],
+    [/^(\d+) new$/, function (m, n) { return n + (n === '1' ? ' nuevo' : ' nuevos'); }],
+    [/^(\d+) of (\d+)$/, '$1 de $2'],
+    [/^Their note on (.+)$/, function (m, x) { return 'Su nota sobre ' + tr(x); }],
+    [/^No messages in the last (\d+) days\.$/, 'No hay mensajes en los últimos $1 días.'],
+    [/^Show all (\d+)$/, 'Ver los $1'],
+    [/^Uploading… (\d+)%$/, 'Subiendo… $1%'],
+    [/^Note sent to (.+)$/, 'Nota mandada a $1'],
+    [/^Internal note · sent to (.+)$/, 'Nota interna · mandada a $1'],
+    [/^Not sent: (.+)$/, function (m, x) { return 'No se mandó: ' + tr(x); }],
+    [/^In the client's history · sent by (.+?), ((?:Today|Yesterday|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \w{3} \d{1,2}), \d{1,2}:\d{2} [AP]M)$/, function (m, who, w) { return 'En el historial del cliente · lo mandó ' + who + ', ' + tr(w); }]
+  );
   var STATUS_ES = { 'Received': 'Recibida', 'Assigned': 'Asignada', 'Active': 'Activa', 'Completed': 'Completada', 'Cancelled': 'Cancelada', 'Scheduled': 'Programada',
     'Working': 'Trabajando', 'Inspection': 'Inspección', 'Inspected': 'Inspeccionada', 'Delayed': 'Retrasada', 'Change Requested': 'Cambio solicitado',
     'Cancellation Requested': 'Cancelación solicitada', 'Pending Review': 'En revisión', 'New Order': 'Orden nueva' };

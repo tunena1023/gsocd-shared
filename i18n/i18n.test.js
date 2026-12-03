@@ -63,6 +63,14 @@ eq('looksEnglish nota', I.looksEnglish('Pick up the keys at the office'), true);
 eq('looksEnglish: un nombre de una palabra no', I.looksEnglish('Carlos'), false);
 eq('looksEnglish: español no', I.looksEnglish('Recoger las llaves en la oficina'), false);
 
+/* Chat de la orden (order-chat, 02/12/2026) */
+eq('Chat: titulo y pie', I.t('Order chat') + ' | ' + I.t("Messages stay forever: they can't be edited or deleted."), 'Chat de la orden | Los mensajes se quedan para siempre: no se pueden editar ni borrar.');
+eq('Chat: N new / N of M', I.t('3 new') + ' | ' + I.t('1 new') + ' | ' + I.t('5 of 9'), '3 nuevos | 1 nuevo | 5 de 9');
+eq('Chat: dia y hora', I.t('Yesterday, 5:35 PM') + ' | ' + I.t('Sun, Nov 29, 2:35 PM'), 'Ayer, 5:35 p.m. | Dom 29 nov, 2:35 p.m.');
+eq('Chat: nota del cliente', I.t('Their note when ordering') + ' | ' + I.t('Their note on Deep Clean'), 'Su nota al pedir | Su nota sobre Deep Clean');
+eq('Chat: mandado al cliente', I.t("✓ In the client's history · sent by Dana Brooks, Today, 2:41 AM"), '✓ En el historial del cliente · lo mandó Dana Brooks, Hoy, 2:41 a.m.');
+eq('Chat: sin mensajes en el rango', I.t('No messages in the last 7 days.') + ' | ' + I.t('Show all 12'), 'No hay mensajes en los últimos 7 días. | Ver los 12');
+eq('Chat: historial del cliente', I.t('Note from GS Solutions'), 'Nota de GS Solutions');
 /* En ENG nada cambia */
 store.gs_tech_lang = 'en';
 eq('ENG: sin traducir', I.t('Approve'), 'Approve');

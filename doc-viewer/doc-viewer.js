@@ -23,6 +23,7 @@
      open({ name, viewUrl, downloadUrl })   visor (modal a pantalla)
      upload(file, { start, finish, onProgress })
         start(file)  -> { uploadUrl }  (sesion de subida de Graph)
+        check(file)  -> '' | mensaje (opcional; sin el: PDF, Word, TXT)
         finish(file, driveItem) -> lo que regrese el servidor
         Sube en pedazos directo a SharePoint (sin pasar por Vercel, que
         no acepta mas de ~4 MB por peticion).
@@ -258,8 +259,10 @@
     });
   }
 
+  /* h.check(file) -> '' | mensaje (opcional, 02/12/2026): el chat de la orden sube fotos y cualquier documento con este
+     mismo subidor; sin h.check, como siempre (PDF, Word, TXT). */
   function upload(file, h) {
-    var err = allowed(file);
+    var err = h && typeof h.check === 'function' ? h.check(file) : allowed(file);
     if (err) return Promise.reject(new Error(err));
     return Promise.resolve(h.start(file)).then(function (s) {
       if (!s || !s.uploadUrl) throw new Error('Could not start the upload.');
