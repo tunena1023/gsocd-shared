@@ -326,11 +326,19 @@
     autoStart();
   }
   function soon() { if (!queued) queued = setTimeout(check, 250); }
+  /* lo que se abre con una clase o una animacion (la tarjeta de la orden en Tech) no siempre agrega nodos: mientras un
+     recorrido espera su `trigger`, tambien se revisa cada 1.5 s (y se deja de revisar al empezar o si ya esta listo) */
+  var poll = 0;
+  function waitingTour() { return Object.keys(tours).some(function (id) { var T = tours[id]; return T.known && !T.done && !T.autoStarted && T.def.trigger; }); }
+  function pollWhileWaiting() {
+    if (poll) return;
+    poll = setInterval(function () { if (!waitingTour()) { clearInterval(poll); poll = 0; return; } check(); }, 1500);
+  }
   var watching = false;
   function watch() {
     if (watching || !root.MutationObserver) return;
     watching = true;
-    new root.MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true });
+    new root.MutationObserver(soon).observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
     doc.addEventListener('keydown', keys, true);
     doc.addEventListener('click', function (e) {
       var b = e.target && e.target.closest && e.target.closest('.gs-tour-btn');
@@ -355,6 +363,7 @@
       var l = loc && loc.pos && loc.at ? loc : null;
       T.pos = l && (!s.at || Date.parse(l.at) > Date.parse(s.at)) ? l.pos : (s.pos || (l && l.pos) || null);
       soon();
+      if (!T.done) pollWhileWaiting();
     }).catch(function (e) { try { console.warn('tour state not read:', e && e.message); } catch (x) { /* nada */ } });
     soon();
   }
