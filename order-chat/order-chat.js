@@ -4,11 +4,12 @@
    chats) y Tech (dentro de la orden, en lugar de "Office notes"). El cliente NUNCA lo ve.
 
    API (window.GSOrderChat):
-     mount(el, { orderId, api, me, where: 'order'|'dev'|'tech', onClose, onChange }) -> { refresh, destroy }
+     mount(el, { orderId, api, me, where: 'order'|'dev'|'tech', onClose, onChange, pollMs? }) -> { refresh, destroy }
         api(action, body) -> Promise del JSON (lanza Error con .status): el portal lo manda a /api/order-chat
         me = { name, role }          onChange({ total, unread }) despues de cargar, mandar y ver
         Se puede MOVER en la pagina (Tech repinta su lista cada 30 s y cambia el panel de lugar): lo escrito, el
-        scroll y lo abierto se quedan. Pide lo nuevo cada ~15 s solo si esta montado, a la vista y la pagina se ve.
+        scroll y lo abierto se quedan. Pide lo nuevo cada ~15 s solo si esta montado y a la vista, la pagina se ve y no esta
+        la capa negra de live-refresh (GSLiveRefresh.isIdle); al volver, enseguida.
      unmount(el)                      = destroy
      pillHtml(orderId, { total, unread, on, onclick })     el boton "Chat" del encabezado de History (Admin)
      barHtml(orderId, { total, unread, open, onclick, look })  la barra "Order chat" (Tech y Admin en telefono;
@@ -72,6 +73,10 @@
   var FILT = {};             /* orderId -> filtro escogido */
 
   function visible(el) { return !!(el && el.isConnected && (el.offsetParent !== null || el.getClientRects().length)); }
+  /* Admin: con la capa negra de 10 min sin moverse (live-refresh) NADA pregunta (CFO 12/11/2026). */
+  function idle() { try { return !!(window.GSLiveRefresh && typeof GSLiveRefresh.isIdle === 'function' && GSLiveRefresh.isIdle()); } catch (e) { return false; } }
+  /* Se pregunta solo con el chat a la vista, la pagina a la vista y sin la capa negra. */
+  function canPoll(inst) { return !inst.dead && !document.hidden && !idle() && visible(inst.root); }
 
   function mount(el, opts) {
     opts = opts || {};
@@ -100,11 +105,13 @@
     body.addEventListener('scroll', function () { if (body.clientHeight) { inst.savedTop = body.scrollTop; inst.stick = nearBottom(body); } }, { passive: true });
     paint(inst, true);
     load(inst);
-    inst.timer = setInterval(function () { tick(inst); }, POLL_MS);
-    inst.onVis = function () { if (!document.hidden && visible(el)) { load(inst); seen(inst); } };
+    inst.timer = setInterval(function () { tick(inst); }, Number(opts.pollMs) > 0 ? Number(opts.pollMs) : POLL_MS);
+    /* Al volver (pagina, capa negra, panel que se abre): lo nuevo enseguida. */
+    inst.onVis = function () { if (canPoll(inst)) { load(inst); seen(inst); } };
     document.addEventListener('visibilitychange', inst.onVis);
+    if (window.GSLiveRefresh && typeof GSLiveRefresh.onWake === 'function') { try { inst.offWake = GSLiveRefresh.onWake(inst.onVis); } catch (e) { inst.offWake = null; } }
     if (window.IntersectionObserver) {
-      inst.io = new IntersectionObserver(function (es) { es.forEach(function (x) { if (x.isIntersecting) { restoreScroll(inst); seen(inst); } }); });
+      inst.io = new IntersectionObserver(function (es) { es.forEach(function (x) { if (x.isIntersecting) { restoreScroll(inst); if (canPoll(inst)) { load(inst); seen(inst); } } }); });
       inst.io.observe(root);
     }
     var handle = {
@@ -120,6 +127,7 @@
     inst.dead = true;
     clearInterval(inst.timer);
     document.removeEventListener('visibilitychange', inst.onVis);
+    if (typeof inst.offWake === 'function') { try { inst.offWake(); } catch (e) { /* nada */ } }
     if (inst.io) inst.io.disconnect();
     if (inst.el && inst.el.__gsoc === inst) delete inst.el.__gsoc;
   }
@@ -128,7 +136,7 @@
     if (inst.dead) return;
     if (!inst.el.isConnected) { if (++inst.gone > 8) destroy(inst); return; }
     inst.gone = 0;
-    if (document.hidden || !visible(inst.root)) return;
+    if (!canPoll(inst)) return;
     restoreScroll(inst);
     load(inst);
   }
@@ -277,7 +285,7 @@
   }
   /* Lo que se ve, con la pantalla a la vista, queda como visto. */
   function seen(inst) {
-    if (inst.dead || !inst.data || document.hidden || !visible(inst.root)) return;
+    if (!inst.data || !canPoll(inst)) return;
     var ids = shown(inst).filter(function (m) { return !m.pending && !m.mine && m.unread && !inst.lastSeenSent[m.id]; }).map(function (m) { return m.id; });
     if (!ids.length) return;
     ids.forEach(function (id) { inst.lastSeenSent[id] = 1; });
