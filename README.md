@@ -114,6 +114,14 @@ búsqueda en Enviados por la marca escondida `GSOutboxKey`. Correo al cliente de
 (`skipped` + porqué). 24 h sin salir: `gave_up` y aviso `app-error` a `NOTIFY_ALERT_TO`. Un 4xx no entra.
 Prueba: `node lib/mail-outbox.test.js` (PGlite).
 
+**Los correos que usa la app: `lib/app-emails` + `notify.setAddresses` (CFO 07/12/2026, "nada debe ir escrito a mano").**
+Remitente, reply-to, avisos de oficina y avisos de errores se escogen en Admin › Developer › Settings › Emails the app uses
+(Settings `AppEmails`, formato seguro de Admin `lib/settings-json`). Cada portal llama una vez
+`require('gsocd-shared/lib/app-emails').install(require('gsocd-shared/lib/notify'))`: antes de mandar, notify lee
+Settings con el mismo graph con que manda (copia de 60 s; si falla, lo último bueno). De cada uno manda lo guardado → la
+variable de Vercel (`NOTIFY_FROM`, …) → el default de siempre. Sin `install` o sin nada guardado: igual que antes.
+Prueba: `node lib/app-emails.test.js`.
+
 **Que la base solo se prenda cuando hay trabajo: `lib/db-wake` (CFO 12/11/2026).** Apagado por default: sin `DB_WAKE=on`
 en el proyecto de Vercel (los 3 a la vez) `touch()` no hace nada y `due()` siempre dice "corre". Prendido: quien encola o
 guarda deja una marca chica en el drive de SharePoint (`App Data/DB wake/flag-<nombre>.json`: `saves` en cada guardado de
