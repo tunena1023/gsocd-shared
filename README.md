@@ -185,6 +185,9 @@ Cada portal lo carga con UNA linea desde su archivo de siempre (`lib/graph.js`, 
 - **`lib/site-visits`** (CFO 14/11/2026, drive mode de Tech): llegada y salida por orden y dia (`Orders.SiteVisits` +
   ArrivedAt…SiteSeenAt). Tech las escribe (`site-visit.js`, Done); Admin las lee (vista de la orden, Calendar).
   Llegada una vez por dia; salida = Done, 10 min fuera o la ultima vez visto. Pruebas: `node lib/site-visits.test.js`.
+- **`lib/holiday-note`** (CFO 09/12/2026): visita REC quitada o movida por un festivo, leida del renglon "Holiday:" de
+  `Orders.InternalNotes` (interno). `schedule-entries` no proyecta "Planned" en el dia original y, con `withHolidays`, da
+  las tarjetas grises (status 'Holiday'). Pruebas: `node lib/holiday-note.test.js` y `node lib/schedule-entries.test.js`.
 
 ## Reglas que siguen vigentes
 
