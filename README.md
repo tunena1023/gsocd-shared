@@ -153,6 +153,12 @@ null). Pausa: `Clients.PriceStatus` Paused/Restarted + `PriceStatusDate`. `price
 datos (`ok:false`). Lo usan Orders `get-services` y `submit-order`, y Admin `submit-order` y
 `quickbooks-import-estimates` (`OrderServices.UnitPrice` + `PriceSource`). Prueba: `node lib/price-for.test.js`.
 
+**`lib/services-menu` + `lib/menu-prices`: el menú de servicios del cliente y su precio por opción (CFO 15/11/2026; en
+shared desde el 16/12/2026).** `services-menu` (UMD, sin precios) dice cada servicio con sus opciones `SKU|opción`; Orders
+lo carga en el navegador por jsdelivr (`window.GSServicesMenu`, services.html y customer.html) y en el servidor por
+`require`. `menu-prices` da el precio de cada opción para un cliente con `price-for` (lo que manda Orders `get-services`
+y lo que enseña Admin › Clients › Client price list). Pruebas: `node lib/services-menu.test.js`, `node lib/menu-prices.test.js`.
+
 ### Lo del servidor que antes estaba copiado en los portales (Arreglo 30/10/2026)
 
 Cada portal lo carga con UNA linea desde su archivo de siempre (`lib/graph.js`, `site-image.js`, ...). Pruebas:
