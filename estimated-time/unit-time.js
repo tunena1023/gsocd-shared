@@ -189,6 +189,13 @@
         if (DONE[a.WorkStatus]) return;
         var m = (minByKey[key(a)] || 0) / rowsByKey[key(a)];
         var names = String(a.AssignedTo).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+        /* Varios dias (Assign by service › Days, CFO 15/12/2026): hoy solo su parte del dia. */
+        var ds = Array.isArray(a.Days) && a.Days.length > 1 ? a.Days : null;
+        if (ds) {
+          var t = ds.indexOf(today) !== -1 ? m / ds.length : 0;
+          names.forEach(function (n) { if (t) add(n, 'today', t / names.length); if (m - t) add(n, 'remaining', (m - t) / names.length); });
+          return;
+        }
         var k = dayOf(a.ScheduledDate) === today ? 'today' : 'remaining';
         names.forEach(function (n) { add(n, k, m / names.length); });
       });

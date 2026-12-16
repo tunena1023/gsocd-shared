@@ -90,8 +90,9 @@
     var list = opts.assignments || o.MyServiceAssignments || [];
     var seen = {}, days = [];
     if (o.AssignByService) list.forEach(function (a) {
-      var d = String((a && a.ScheduledDate) || '').slice(0, 10);
-      if (d && !seen[d]) { seen[d] = 1; days.push(d); }
+      /* un servicio de varios dias trae Days (Assign by service › Days, CFO 15/12/2026) */
+      var ds = a && Array.isArray(a.Days) && a.Days.length ? a.Days : [String((a && a.ScheduledDate) || '').slice(0, 10)];
+      ds.forEach(function (d) { if (d && !seen[d]) { seen[d] = 1; days.push(d); } });
     });
     days.sort();
     if (days.length) return day(days[0], opts.weekday) + (days.length > 1 ? ' – ' + day(days[days.length - 1], opts.weekday) : '');
