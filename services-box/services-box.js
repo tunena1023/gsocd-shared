@@ -110,6 +110,9 @@
     '.sv-sec-headrow .sv-sec-head { flex: 1; min-width: 0; }' +
     '.sv-person-done { flex-shrink: 0; margin-right: 12px; }' +
     '.sv-person-reopen { flex-shrink: 0; margin-right: 8px; } .sv-person-reopen:last-child { margin-right: 12px; }' +
+    /* Telefono: con Reopen y Done juntos el nombre se partia letra por letra; los botones bajan a su propio renglon. */
+    '@media (max-width: 560px) { .sv-sec-headrow:has(.sv-person-reopen) { flex-wrap: wrap; } .sv-sec-headrow:has(.sv-person-reopen) .sv-sec-head { flex-basis: 100%; }' +
+    ' .sv-sec-headrow:has(.sv-person-reopen) .sv-person-reopen { margin: 0 8px 12px 31px; } .sv-sec-headrow:has(.sv-person-reopen) .sv-person-done { margin: 0 12px 12px 0; } }' +
     '.sv-sec-head:focus-visible { outline: 2px solid var(--gold,#C9A84C); outline-offset: -2px; border-radius: 10px; }' +
     '.sv-sec-head:hover .sv-sec-name { color: var(--gold-dk,#8C6F2A); }' +
     '.sv-sec-bar { width: 3px; align-self: stretch; border-radius: 2px; background: var(--gold,#C9A84C); flex: none; }' +
