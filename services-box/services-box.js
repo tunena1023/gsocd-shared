@@ -109,6 +109,7 @@
     '.last-change-at { display: block; color: var(--black,#111111); font-weight: 600; }' +
     '.sv-sec-headrow .sv-sec-head { flex: 1; min-width: 0; }' +
     '.sv-person-done { flex-shrink: 0; margin-right: 12px; }' +
+    '.sv-person-reopen { flex-shrink: 0; margin-right: 8px; } .sv-person-reopen:last-child { margin-right: 12px; }' +
     '.sv-sec-head:focus-visible { outline: 2px solid var(--gold,#C9A84C); outline-offset: -2px; border-radius: 10px; }' +
     '.sv-sec-head:hover .sv-sec-name { color: var(--gold-dk,#8C6F2A); }' +
     '.sv-sec-bar { width: 3px; align-self: stretch; border-radius: 2px; background: var(--gold,#C9A84C); flex: none; }' +

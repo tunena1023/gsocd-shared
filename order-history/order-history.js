@@ -1519,6 +1519,12 @@
       if (unassign) return Object.assign({}, h, { Notes: '', _label: 'Sent back to Scheduling' });
       return Object.assign({}, h, { Notes: prettyDetailsNote(h.Notes) });
     });
+    /* "Reopen" de Admin (lib/reopen-work, CFO 18/12/2026): mismo evento que el de Tech, pero lo hizo la oficina. */
+    rows = rows.map(function (h) {
+      if (String(h.ChangeType || '') !== 'Reopened by Tech' || h._label) return h;
+      var rv = null; try { rv = JSON.parse(h.NewValue || 'null'); } catch (e) {}
+      return rv && rv.office ? Object.assign({}, h, { _label: 'Reopened by office' }) : h;
+    });
     /* Admin ve todos los renglones; esto solo limpia cliente y Tech. */
     if (mode !== 'staff') rows = dropRedundantResolved(rows);
 
