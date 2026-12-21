@@ -200,7 +200,7 @@
      renglones siguen en SharePoint; solo no se pintan. El PDF de la orden se ve en
      sus documentos; "Marked as seen" es un paso interno; el lote ya va en la orden. --- */
   var NOISE_TYPES = ['Document Generated', 'Batch Created', 'Order Approved'];
-  /* Pasos de "ya acabe" que el "Completed" final ya resume (quien hizo que). */
+  /* Pasos de "ya acabe": desde el 21/12/2026 solo se le quitan al cliente; Admin y Tech siempre los ven (CFO: "eso si debe aparecer"). */
   var DONE_STEP_TYPES = ['Service Marked Done By Tech', 'Tech Marked Complete', 'Service Completed', 'Work Completed'];
   /* Notas automaticas que solo repiten quien y que (ya van en el encabezado). */
   var AUTO_NOTES = [/^Reassigned by .+ — same tech, day, and time\.$/, /^Change approved by .+ — same crew, day and time; waiting to be sent to the tech\.$/];
@@ -1477,13 +1477,13 @@
       var rv = mode === 'client' ? revealOf(h) : null;
       return rv ? Object.assign({}, h, rv.patch, { _revealed: true }) : h;
     });
-    /* El ultimo "Completed" de la orden: lo de "ya acabe" de antes ya va ahi. */
+    /* El ultimo "Completed" de la orden: al cliente no se le repite lo de "ya acabe" de antes. */
     var lastDone = -1;
     rows.forEach(function (h, i) { if (String(h.ChangeType || '') === 'Completed' && String(h.FieldChanged || '') === 'Status') lastDone = i; });
     rows = rows.filter(function (h, i) {
       if (h._revealed) return true;
       if (NOISE_TYPES.indexOf(String(h.ChangeType || '')) !== -1) return false;
-      if (i < lastDone && DONE_STEP_TYPES.indexOf(String(h.ChangeType || '')) !== -1) return false;
+      if (mode === 'client' && i < lastDone && DONE_STEP_TYPES.indexOf(String(h.ChangeType || '')) !== -1) return false;
       /* Admin ve todo (dueño, 27/09): esto solo se le quita a Tech y al cliente. */
       if (mode !== 'staff' && ALWAYS_HIDDEN_TYPES.indexOf(String(h.ChangeType || '')) !== -1) return false;
       if (mode === 'client' && isHiddenFromClient(h)) return false;
