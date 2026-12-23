@@ -26,6 +26,7 @@
        },
        maxAttempts: 10,                      // default 10
        retryIntervalMs: 30000,               // default 30s
+       failedRetryMs: 1800000,               // default 30 min: las que ya fallaron
        onChange: function (pending) { ... }  // se llama cada vez que
                                               // cambia la cola (para
                                               // pintar el contador)
@@ -55,10 +56,16 @@
      await GSCameraQueue.release(pendingId, { orderId: realOrderId });
      await GSCameraQueue.remove(pendingId);   // borrar sin subir (ej. se cancelo)
 
-   Un item con "failed: true" ya agoto sus intentos automaticos (10
-   por default) -- se queda guardado igual (nunca se borra solo),
-   nomas deja de reintentarse el solo hasta que alguien le de
-   retryNow() a mano.
+   Un item con "failed: true" ya agoto sus intentos rapidos (10 por
+   default) -- se queda guardado igual (nunca se borra solo) y, desde
+   el 23/12/2026, se vuelve a intentar SOLO, despacio: al abrir la
+   pagina y luego cada failedRetryMs (30 min por default) desde su
+   ultimo intento, mientras haya señal. Antes se quedaba atorada para
+   siempre en el telefono (CFO 23/12/2026: fotos de Luis, Clara, Juan
+   y Julia que nunca subieron): bastaban 5 minutos sin señal (10
+   intentos cada 30 s) para que una foto ya no subiera nunca.
+   Sin señal (navigator.onLine === false) el intento no cuenta: no se
+   gastan los 10 intentos en un sotano.
 ============================================================ */
 (function () {
   'use strict';
@@ -188,11 +195,17 @@
       return dbDelete(item.id).then(function () { return true; });
     }).catch(function (err) {
       delete uploadingIds[item.id];
-      item.attempts = (item.attempts || 0) + 1;
       item.lastError = (err && err.message) || String(err);
+      item.lastTriedAt = Date.now();
+      /* Sin señal y el servidor ni contesto: no cuenta como intento (23/12/2026). */
+      if (!(isOffline() && !(err && err.status))) item.attempts = (item.attempts || 0) + 1;
       item.failed = item.attempts >= (cfg.maxAttempts || 10);
       return dbPut(item).then(function () { return false; });
     });
+  }
+
+  function isOffline() {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
   }
 
   /* Foto esperando su ubicacion (waitLoc, 18/10/2026): ya esta guardada; si en WAIT_LOC_MS no llego la ubicacion
@@ -204,15 +217,23 @@
       var todo = items.filter(function (it) { return !it.failed && !it.notReady && (!it.waitLoc || now - (it.createdAt || 0) > WAIT_LOC_MS); });
       var late = todo.filter(function (it) { return it.waitLoc; });
       late.forEach(function (it) { it.waitLoc = false; });
-      if (!todo.length) return;
-      return Promise.all(late.map(dbPut)).then(function () { return Promise.all(todo.map(function (it) { return attemptUpload(it, false); })); })
+      /* Las que ya agotaron sus intentos rapidos: una vez mas cada failedRetryMs (y al abrir), si hay señal. */
+      var slow = isOffline() ? [] : items.filter(function (it) {
+        return it.failed && !it.notReady && now - (it.lastTriedAt || 0) >= cfg.failedRetryMs;
+      });
+      if (!todo.length && !slow.length) return;
+      return Promise.all(late.map(dbPut))
+        .then(function () {
+          return Promise.all(todo.map(function (it) { return attemptUpload(it, false); })
+            .concat(slow.map(function (it) { return attemptUpload(it, true); })));
+        })
         .then(notifyChange);
     });
   }
 
   window.GSCameraQueue = {
     init: function (config) {
-      cfg = Object.assign({ maxAttempts: 10, retryIntervalMs: 30000 }, config);
+      cfg = Object.assign({ maxAttempts: 10, retryIntervalMs: 30000, failedRetryMs: 30 * 60 * 1000 }, config);
       if (!cfg.dbName) throw new Error('GSCameraQueue.init needs dbName');
       if (!cfg.uploadFn) throw new Error('GSCameraQueue.init needs uploadFn');
 
