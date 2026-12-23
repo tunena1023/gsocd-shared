@@ -53,8 +53,31 @@
   }
   var TAB = newKey();
 
-  function load() { try { var a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a : mem.slice(); } catch (e) { return mem.slice(); } }
-  function save(list) { mem = list.slice(); try { localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) { /* solo memoria */ } }
+  /* El navegador lleno (CFO 23/12/2026: un "Photos to QuickBooks" de ayer avisaba "Still not saved" cada que se abria
+     Admin, siempre con "Tries 1"): si no se puede guardar, lo de esta pagina sigue en memoria (memOnly) y ya no se lee
+     la copia vieja del navegador, que hacia volver lo ya hecho y repetia el aviso. Lo pendiente de la persona va antes
+     que las copias de pantallas: se quitan las de saved-data ("gs_saved:", se vuelven a bajar) y se intenta otra vez;
+     si aun no cabe, se quita la lista vieja para que no regrese al recargar. */
+  var memOnly = false;
+  function load() {
+    if (memOnly) return mem.slice();
+    try { var a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a : mem.slice(); } catch (e) { return mem.slice(); }
+  }
+  function freeCaches() {
+    var drop = [];
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('gs_saved:') === 0) drop.push(k); } } catch (e) { /* sin lista */ }
+    drop.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* sigue */ } });
+    return drop.length;
+  }
+  function save(list) {
+    mem = list.slice();
+    var json = JSON.stringify(list);
+    try { localStorage.setItem(STORE, json); memOnly = false; return; } catch (e) { /* lleno: abajo */ }
+    try { if (freeCaches()) { localStorage.setItem(STORE, json); memOnly = false; return; } } catch (e) { /* abajo */ }
+    try { localStorage.removeItem(STORE); } catch (e) { /* sigue */ }
+    try { localStorage.setItem(STORE, json); memOnly = false; return; } catch (e) { /* solo memoria */ }
+    memOnly = true;
+  }
   function get(id) { return load().filter(function (x) { return x.id === id; })[0] || null; }
   function put(entry) { var l = load(), i = -1; l.forEach(function (x, j) { if (x.id === entry.id) i = j; }); if (i >= 0) l[i] = entry; else l.push(entry); save(l); }
   function del(id) { save(load().filter(function (x) { return x.id !== id; })); }
@@ -258,6 +281,8 @@
     paint: paint,
     pillHtml: pillHtml,
     retryable: retryable,
+    /* true: el navegador no deja guardar (lleno); lo pendiente solo vive en esta pagina. Va en el aviso "Still not saved". */
+    storageFull: function () { return memOnly; },
     styleTag: function () {
       if (document.getElementById('gs-bg-style')) return;
       var s = document.createElement('style');

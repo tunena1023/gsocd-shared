@@ -1,7 +1,16 @@
 /* Prueba de background.js sin navegador: node background/background.test.js */
 'use strict';
 const store = {};
-global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+/* QUOTA: si se pone, el navegador "lleno": setItem truena cuando el total pasaria de QUOTA caracteres. */
+let QUOTA = 0;
+const used = () => Object.keys(store).reduce((n, k) => n + k.length + store[k].length, 0);
+global.localStorage = {
+  getItem: k => (k in store ? store[k] : null),
+  setItem: (k, v) => { v = String(v); if (QUOTA && used() - (k in store ? k.length + store[k].length : 0) + k.length + v.length > QUOTA) { const e = new Error('The quota has been exceeded.'); e.name = 'QuotaExceededError'; throw e; } store[k] = v; },
+  removeItem: k => { delete store[k]; },
+  key: i => Object.keys(store)[i] || null,
+  get length() { return Object.keys(store).length; }
+};
 const els = {};
 global.document = {
   visibilityState: 'visible', head: { appendChild() {} }, getElementById: () => null, createElement: () => ({}),
@@ -116,6 +125,34 @@ const el = g => { const e = { innerHTML: '', getAttribute: () => g }; els[g] = e
   B.init({ send: async e => ({ ok: true }), onDone: e => done2.push(e.id) });
   await wait(30);
   assert('al volver a abrir el portal, lo que quedo guardado sale solo', done2.includes(s.id) && !B.list().length, B.list());
+
+  /* Navegador lleno (CFO 23/12/2026: "Photos to QuickBooks" de ayer volvia cada que se abria Admin con "Tries 1" y el
+     aviso se repetia): lo de la persona va antes que las copias de pantallas; y si de plano no cabe, la copia vieja no
+     regresa al recargar ni se manda una y otra vez. */
+  B._reset();
+  for (const k of Object.keys(store)) delete store[k];
+  const old = { id: 'old-1', group: 'qb-attach', kind: '', label: 'Photos to QuickBooks', path: '/qa', body: { orderId: 'GS-9' }, meta: {},
+    at: Date.now() - 86400000, seq: 1, tries: 0, nextAt: 0, status: 'pending' };
+  store.gs_background_v1 = JSON.stringify([old]);
+  store['gs_saved:orders'] = 'x'.repeat(5000);
+  QUOTA = used();
+  const sentF = [];
+  B.init({ send: async e => { sentF.push(e.id); return { ok: true }; } });
+  await wait(60);
+  assert('lleno con copias de pantallas: se quitan, la vieja sale UNA vez y ya no queda guardada', sentF.length === 1 && !B.list().length &&
+    !('gs_saved:orders' in store) && JSON.parse(store.gs_background_v1 || '[]').length === 0 && B.storageFull() === false, { sentF, list: B.list(), keys: Object.keys(store) });
+
+  B._reset();
+  for (const k of Object.keys(store)) delete store[k];
+  store.gs_background_v1 = JSON.stringify([Object.assign({}, old, { id: 'old-2' })]);
+  store.other = 'y'.repeat(5000);
+  QUOTA = 1; // nada cabe
+  const sentG = [], stuckG = [];
+  B.init({ send: async e => { sentG.push(e.id); return { ok: true }; }, onStuck: e => stuckG.push(e.id) });
+  await wait(80);
+  assert('nada cabe: sale una vez, no se repite y la lista vieja ya no esta para la siguiente vez', sentG.length === 1 && !B.list().length && !('gs_background_v1' in store) && B.storageFull() === true,
+    { sentG, list: B.list(), has: 'gs_background_v1' in store });
+  QUOTA = 0;
 
   console.log('\n' + ok + ' OK, ' + fail + ' FAIL');
   process.exit(fail ? 1 : 0);
