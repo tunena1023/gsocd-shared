@@ -78,10 +78,27 @@
   /* Se pregunta solo con el chat a la vista, la pagina a la vista y sin la capa negra. */
   function canPoll(inst) { return !inst.dead && !document.hidden && !idle() && visible(inst.root); }
 
+  /* Borrador por orden (y por pantalla): en memoria y en sessionStorage (sobrevive a una recarga de la pestaña). */
+  var DRAFTS = {};
+  function draftKey(inst) { return 'gs_chat_draft|' + (inst.where || 'order') + '|' + inst.oid; }
+  function getDraft(inst) {
+    var k = draftKey(inst);
+    if (DRAFTS[k]) return DRAFTS[k];
+    try { var v = JSON.parse(sessionStorage.getItem(k) || 'null'); if (v && typeof v.text === 'string') return (DRAFTS[k] = v); } catch (e) { /* sin copia */ }
+    return { text: '', focus: false };
+  }
+  function setDraft(inst, text, focus) {
+    var k = draftKey(inst);
+    text = String(text || '');
+    if (!text) { delete DRAFTS[k]; try { sessionStorage.removeItem(k); } catch (e) { /* sigue */ } return; }
+    DRAFTS[k] = { text: text, focus: !!focus };
+    try { sessionStorage.setItem(k, JSON.stringify(DRAFTS[k])); } catch (e) { /* solo memoria */ }
+  }
   function mount(el, opts) {
     opts = opts || {};
     if (!el) throw new Error('GSOrderChat.mount: no element');
-    if (el.__gsoc) el.__gsoc.destroy();
+    /* El chat que ya estaba en este lugar se apaga primero (__gsoc es su inst; antes se llamaba .destroy() que el inst no tiene). */
+    if (el.__gsoc) destroy(el.__gsoc);
     var oid = String(opts.orderId || '');
     var inst = {
       el: el, oid: oid, api: opts.api, me: opts.me || {}, where: opts.where || 'order', onClose: opts.onClose, onChange: opts.onChange,
@@ -94,7 +111,16 @@
     root.addEventListener('click', function (e) { onClick(inst, e); });
     var ta = root.querySelector('textarea');
     if (ta) {
-      ta.addEventListener('input', function () { grow(ta); });
+      /* Lo que se esta escribiendo no se pierde si la pantalla se vuelve a pintar o se recarga (CFO 23/12/2026: a
+         Fernanda se le borro lo que escribia en el chat de una orden "porque se actualizo"). */
+      var d = getDraft(inst);
+      if (d.text) {
+        ta.value = d.text; grow(ta);
+        if (d.focus) { try { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* sin cursor */ } }
+      }
+      ta.addEventListener('input', function () { grow(ta); setDraft(inst, ta.value, true); });
+      ta.addEventListener('focus', function () { if (ta.value) setDraft(inst, ta.value, true); });
+      ta.addEventListener('blur', function () { if (ta.isConnected) setDraft(inst, ta.value, false); });
       ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendText(inst); } });
     }
     root.querySelectorAll('input[type=file]').forEach(function (inp) {
@@ -360,7 +386,7 @@
     var ta = inst.root.querySelector('textarea');
     var text = ta.value.trim();
     if (!text) { ta.focus(); return; }
-    ta.value = ''; grow(ta);
+    ta.value = ''; grow(ta); setDraft(inst, '', false);
     var p = { id: 'p_' + key(), pending: true, mine: true, by: inst.me.name, role: inst.me.role, at: new Date().toISOString(), text: text, clientKey: key(), state: 'sending' };
     addPending(inst, p);
     postText(inst, p);
@@ -401,7 +427,7 @@
     var p = { id: 'p_' + key(), pending: true, mine: true, by: inst.me.name, role: inst.me.role, at: new Date().toISOString(), text: text, clientKey: key(), state: 'sending',
       file: { kind: kind, name: file.name || (kind === 'photo' ? 'Photo' : 'Document'), size: file.size }, progress: 0, raw: file };
     if (kind === 'photo') { try { p.file.localUrl = URL.createObjectURL(file); } catch (e) { /* sin vista previa */ } }
-    ta.value = ''; grow(ta);
+    ta.value = ''; grow(ta); setDraft(inst, '', false);
     addPending(inst, p);
     if (bad) { failPending(inst, p, { status: 400, message: bad }); p.noRetry = true; return; }
     uploadPending(inst, p);
