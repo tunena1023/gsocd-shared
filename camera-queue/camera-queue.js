@@ -122,57 +122,44 @@
           db.createObjectStore('items', { keyPath: 'id', autoIncrement: true });
         }
       };
-      req.onsuccess = function () { resolve(req.result); };
-      req.onerror = function () { reject(req.error); };
+      req.onsuccess = function () {
+        var db = req.result;
+        /* El iPhone cierra la conexion con la app en el fondo: la siguiente vez se abre otra. */
+        db.onclose = function () { dbPromise = null; };
+        db.onversionchange = function () { try { db.close(); } catch (e) { /* ya cerrada */ } dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = function () { dbPromise = null; reject(req.error); };
     });
     return dbPromise;
   }
 
-  function tx(mode) {
+  /* La transaccion se abre y se usa en el MISMO paso (CFO 23/12/2026, el iPhone de Juan: "Attempt to get records from
+     database without an in-progress transaction"): el iPhone la cierra si espera un turno. Si la conexion ya estaba
+     cerrada (la app estuvo en el fondo), se abre otra y se intenta una vez mas. */
+  function stale(e) {
+    var n = (e && e.name) || '', m = (e && e.message) || '';
+    return n === 'InvalidStateError' || n === 'TransactionInactiveError' || /in-progress transaction|connection is closing|database.*closed/i.test(m);
+  }
+  function run(mode, fn, again) {
     return openDB().then(function (db) {
-      return db.transaction('items', mode).objectStore('items');
-    });
-  }
-
-  function dbAdd(item) {
-    return tx('readwrite').then(function (store) {
       return new Promise(function (resolve, reject) {
-        var req = store.add(item);
+        var req;
+        try { req = fn(db.transaction('items', mode).objectStore('items')); } catch (e) { reject(e); return; }
         req.onsuccess = function () { resolve(req.result); };
         req.onerror = function () { reject(req.error); };
       });
+    }).catch(function (e) {
+      if (again || !stale(e)) throw e;
+      dbPromise = null;
+      return run(mode, fn, true);
     });
   }
 
-  function dbPut(item) {
-    return tx('readwrite').then(function (store) {
-      return new Promise(function (resolve, reject) {
-        var req = store.put(item);
-        req.onsuccess = function () { resolve(req.result); };
-        req.onerror = function () { reject(req.error); };
-      });
-    });
-  }
-
-  function dbDelete(id) {
-    return tx('readwrite').then(function (store) {
-      return new Promise(function (resolve, reject) {
-        var req = store.delete(id);
-        req.onsuccess = function () { resolve(); };
-        req.onerror = function () { reject(req.error); };
-      });
-    });
-  }
-
-  function dbGetAll() {
-    return tx('readonly').then(function (store) {
-      return new Promise(function (resolve, reject) {
-        var req = store.getAll();
-        req.onsuccess = function () { resolve(req.result || []); };
-        req.onerror = function () { reject(req.error); };
-      });
-    });
-  }
+  function dbAdd(item) { return run('readwrite', function (store) { return store.add(item); }); }
+  function dbPut(item) { return run('readwrite', function (store) { return store.put(item); }); }
+  function dbDelete(id) { return run('readwrite', function (store) { return store.delete(id); }).then(function () {}); }
+  function dbGetAll() { return run('readonly', function (store) { return store.getAll(); }).then(function (r) { return r || []; }); }
 
   function notifyChange() {
     dbGetAll().then(function (pending) {

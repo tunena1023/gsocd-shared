@@ -5,8 +5,10 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = fs.readFileSync(path.join(__dirname, 'camera-queue.js'), 'utf8');
 
 /* IndexedDB de mentiras: lo justo que usa camera-queue (open, transaction, objectStore add/put/delete/getAll). */
-function fakeIDB() {
+function fakeIDB(opts) {
+  opts = opts || {};
   const stores = {};
+  const dbs = [];
   function req(fn) {
     const r = {};
     setImmediate(() => { try { r.result = fn(); r.onsuccess && r.onsuccess(); } catch (e) { r.error = e; r.onerror && r.onerror(); } });
@@ -21,20 +23,28 @@ function fakeIDB() {
           objectStoreNames: { contains: () => true },
           createObjectStore() {},
           transaction() {
+            /* Como el iPhone: conexion cerrada = InvalidStateError; con webkit, la transaccion se cierra al siguiente turno. */
+            if (this.closed) { const e = new Error("Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing."); e.name = 'InvalidStateError'; throw e; }
+            const tr = { active: true };
+            if (opts.webkit) Promise.resolve().then(() => { tr.active = false; });
+            const g = fn => (...a) => { if (!tr.active) { const e = new Error('Attempt to get records from database without an in-progress transaction'); e.name = 'TransactionInactiveError'; throw e; } return fn(...a); };
             return { objectStore() {
               return {
-                add(it) { return req(() => { const id = s.next++; s.rows.set(id, JSON.parse(JSON.stringify(Object.assign({}, it, { id })))); return id; }); },
-                put(it) { return req(() => { s.rows.set(it.id, JSON.parse(JSON.stringify(it))); return it.id; }); },
-                delete(id) { return req(() => { s.rows.delete(id); }); },
-                getAll() { return req(() => Array.from(s.rows.values()).map(x => JSON.parse(JSON.stringify(x)))); }
+                add: g(it => req(() => { const id = s.next++; s.rows.set(id, JSON.parse(JSON.stringify(Object.assign({}, it, { id })))); return id; })),
+                put: g(it => req(() => { s.rows.set(it.id, JSON.parse(JSON.stringify(it))); return it.id; })),
+                delete: g(id => req(() => { s.rows.delete(id); })),
+                getAll: g(() => req(() => Array.from(s.rows.values()).map(x => JSON.parse(JSON.stringify(x)))))
               };
             } };
           }
         };
+        dbs.push(r.result);
         r.onsuccess && r.onsuccess();
       });
       return r;
-    }
+    },
+    /* La app se fue al fondo: el iPhone cierra la conexion (con o sin avisar con onclose). */
+    closeAll(fire) { dbs.forEach(d => { d.closed = true; if (fire && d.onclose) d.onclose(); }); }
   };
 }
 
@@ -42,14 +52,15 @@ function load(opts) {
   const nav = { onLine: true };
   const win = { addEventListener() {}, crypto: { getRandomValues: a => { for (let i = 0; i < a.length; i++) a[i] = i * 7; return a; } } };
   let clock = opts && opts.now || Date.now();
+  let idb;
   const ctx = {
-    window: win, navigator: nav, indexedDB: fakeIDB(), setInterval: () => 1, clearInterval() {}, setImmediate,
+    window: win, navigator: nav, indexedDB: (idb = fakeIDB(opts && opts.idb)), setInterval: () => 1, clearInterval() {}, setImmediate,
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },
     Uint8Array, Promise, Object, String, Array, JSON, Error
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
-  return { Q: win.GSCameraQueue, nav, tick(ms) { clock += ms; } };
+  return { Q: win.GSCameraQueue, nav, tick(ms) { clock += ms; }, idb: () => idb };
 }
 
 const wait = () => new Promise(r => setTimeout(r, 15));
@@ -137,6 +148,22 @@ const t = (name, cond) => { if (cond) ok++; else { bad++; console.log('FAIL', na
     const n = calls; env.tick(5 * 60 * 1000); await env.Q.retryAll();
     const p = await env.Q.getPending();
     t('403: se guarda, no se borra, y espera 30 min otra vez', calls === n && p.length === 1 && p[0].failed && /not assigned/.test(p[0].lastError));
+  }
+  /* 5. iPhone (CFO 23/12/2026, Juan: "without an in-progress transaction"): la transaccion se cierra al siguiente turno;
+     guardar y leer la fila funciona igual. Y si el iPhone cerro la conexion (app en el fondo), se abre otra sola. */
+  {
+    const env = load({ idb: { webkit: true } }); let calls = 0;
+    env.Q.init({ dbName: 'w', uploadFn: async () => { calls++; throw new Error('Load failed'); } });
+    await wait();
+    let err = null;
+    try { await env.Q.enqueue({ endpoint: '/upload-photo', body: { orderId: 'GS-W' } }); } catch (e) { err = e; }
+    let p = []; try { p = await env.Q.getPending(); } catch (e) { err = err || e; }
+    t('iPhone: la foto queda en la fila y se lee sin error de transaccion', !err && p.length === 1 && p[0].body.orderId === 'GS-W');
+    for (const fire of [true, false]) {
+      env.idb().closeAll(fire); err = null;
+      try { await env.Q.enqueue({ endpoint: '/upload-photo', body: { orderId: 'GS-X' + fire } }); p = await env.Q.getPending(); } catch (e) { err = e; }
+      t('iPhone cerro la conexion (' + (fire ? 'avisando' : 'sin avisar') + '): se abre otra y la foto queda en la fila', !err && p.some(x => x.body.orderId === 'GS-X' + fire));
+    }
   }
   console.log(ok + ' OK, ' + bad + ' FAIL');
   process.exit(bad ? 1 : 0);
